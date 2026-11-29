@@ -6392,6 +6392,8 @@ end;
 function TJvInterpreterExpression.GetElement(const Variable: Variant; var Value: Variant;
   var Args: TJvInterpreterArgs): Boolean;
 var
+  ElemStr: string;
+  ElemIndex: Integer;
   II2: Integer;
   VV: TJvInterpreterArrayValues;
   PP: PJvInterpreterArrayRec;
@@ -6405,9 +6407,11 @@ begin
     begin
       if Args.Count > 1 then
         JvInterpreterError(ieArrayTooManyParams, -1);
-      if Length(Variable) = 0 then
+      ElemStr := string(Variable);
+      ElemIndex := Integer(Args.Values[0]);
+      if (ElemIndex < 1) or (ElemIndex > Length(ElemStr)) then
         raise ERangeError.CreateRes(@RsERangeCheckError);
-      Value := string(Variable)[Integer(Args.Values[0])];
+      Value := ElemStr[ElemIndex];
       Result := True;
     end
     else
@@ -6473,6 +6477,8 @@ end;
 function TJvInterpreterExpression.SetElement(var Variable: Variant; const Value: Variant;
   var Args: TJvInterpreterArgs): Boolean;
 var
+  ElemStr: string;
+  ElemIndex: Integer;
   II2: Integer;
   VV: TJvInterpreterArrayValues;
   PP: PJvInterpreterArrayRec;
@@ -6486,7 +6492,12 @@ begin
     begin
       if Args.Count > 1 then
         JvInterpreterError(ieArrayTooManyParams, -1);
-      string(TVarData(Variable).vString)[Integer(Args.Values[0])] := string(Value)[1];
+      ElemStr := string(Variable);
+      ElemIndex := Integer(Args.Values[0]);
+      if (ElemIndex < 1) or (ElemIndex > Length(ElemStr)) or (string(Value) = '') then
+        raise ERangeError.CreateRes(@RsERangeCheckError);
+      ElemStr[ElemIndex] := string(Value)[1];
+      Variable := AnsiString(ElemStr);
       Result := True;
     end
     else
