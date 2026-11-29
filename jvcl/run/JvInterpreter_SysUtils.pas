@@ -905,7 +905,7 @@ procedure JvInterpreter_Format(var Value: Variant; Args: TJvInterpreterArgs);
   end;
 
 begin
-  Args.OpenArray(1);
+  Args.OpenArrayFormat(1, Args.Values[0]);
   Value := FormatWorkaround(Args.Values[0], Slice(Args.OA^, Args.OAS));
 end;
 
@@ -919,7 +919,7 @@ procedure JvInterpreter_FmtStr(var Value: Variant; Args: TJvInterpreterArgs);
   end;
 
 begin
-  Args.OpenArray(2);
+  Args.OpenArrayFormat(2, Args.Values[1]);
   FmtStrWorkaround(string(TVarData(Args.Values[0]).vString), Args.Values[1], Slice(Args.OA^, Args.OAS));
 end;
 
@@ -933,7 +933,7 @@ procedure JvInterpreter_StrFmt(var Value: Variant; Args: TJvInterpreterArgs);
   end;
 
 begin
-  Args.OpenArray(2);
+  Args.OpenArrayFormat(2, string(PChar(string(Args.Values[1]))));
   Value := string(StrFmtWorkaround(PChar(string(Args.Values[0])), PChar(string(Args.Values[1])), Slice(Args.OA^,
     Args.OAS)));
 end;
@@ -948,7 +948,7 @@ procedure JvInterpreter_StrLFmt(var Value: Variant; Args: TJvInterpreterArgs);
   end;
 
 begin
-  Args.OpenArray(3);
+  Args.OpenArrayFormat(3, string(PChar(string(Args.Values[2]))));
   Value := string(StrLFmtWorkaround(PChar(string(Args.Values[0])), Args.Values[1], PChar(string(Args.Values[2])),
     Slice(Args.OA^, Args.OAS)));
 end;

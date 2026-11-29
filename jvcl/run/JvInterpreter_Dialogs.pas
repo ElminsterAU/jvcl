@@ -756,7 +756,7 @@ end;
 
 procedure JvInterpreter_ShowMessageFmt(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Args.OpenArray(1);
+  Args.OpenArrayFormat(1, Args.Values[0]);
   ShowMessageFmt(Args.Values[0], Slice(Args.OA^, Args.OAS));
 end;
 

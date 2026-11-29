@@ -277,6 +277,7 @@ type
     destructor Destroy; override;
     procedure Clear;
     procedure OpenArray(const Index: Integer);
+    procedure OpenArrayFormat(const Index: Integer; const AFormat: string);
     procedure Delete(const Index: Integer);
   end;
 
@@ -1315,6 +1316,7 @@ implementation
 uses
   Types,
   TypInfo,
+  Character,
   {$IFDEF CPUX64}
   System.Rtti,
   {$ENDIF CPUX64}
@@ -2406,7 +2408,7 @@ begin
           end;
         varDouble, varCurrency:
           begin
-            OAValues[i] := V[i];
+            OAValues[I] := ElementVariant;
             VarCast(OAValues[I], OAValues[I], varCurrency);
             OA[i].vCurrency := @TVarData(OAValues[i]).vCurrency;
             OA[i].VType := vtCurrency;
@@ -5317,6 +5319,104 @@ begin
   if FOAV = nil then
     New(FOAV);
   V2OA(Values[Index], OA^, FOAV^, OAS);
+end;
+
+procedure TJvInterpreterArgs.OpenArrayFormat(const Index: Integer; const AFormat: string);
+var
+  P, E: PChar;
+  I, ArgIndex, N: Integer;
+  IsString: array [0..cJvInterpreterMaxArgs] of Boolean;
+begin
+  OpenArray(Index);
+  FillChar(IsString, SizeOf(IsString), 0);
+  P := PChar(AFormat);
+  E := P + Length(AFormat);
+  ArgIndex := -1;
+  while P < E do
+  begin
+    if P^ <> '%' then
+    begin
+      Inc(P);
+      Continue;
+    end;
+    Inc(P);
+    if P >= E then
+      Break;
+    if P^ = '%' then
+    begin
+      Inc(P);
+      Continue;
+    end;
+    Inc(ArgIndex);
+    if P^.IsNumber then
+    begin
+      N := 0;
+      while (P < E) and P^.IsNumber do
+      begin
+        if N < 100000 then
+          N := N * 10 + Ord(P^) - Ord('0');
+        Inc(P);
+      end;
+      if (P < E) and (P^ = ':') then
+      begin
+        ArgIndex := N;
+        Inc(P);
+      end;
+    end
+    else
+    if P^ = ':' then
+    begin
+      ArgIndex := 0;
+      Inc(P);
+    end;
+    if (P < E) and (P^ = '-') then
+      Inc(P);
+    if (P < E) and (P^ = '*') then
+    begin
+      Inc(ArgIndex);
+      Inc(P);
+    end
+    else
+      while (P < E) and P^.IsNumber do
+        Inc(P);
+    if (P < E) and (P^ = '.') then
+    begin
+      Inc(P);
+      if (P < E) and (P^ = '*') then
+      begin
+        Inc(ArgIndex);
+        Inc(P);
+      end
+      else
+        while (P < E) and P^.IsNumber do
+          Inc(P);
+    end;
+    if (P >= E) or not P^.IsLetter then
+      Break;
+    if CharInSet(P^, ['S', 's']) and (ArgIndex >= 0) and (ArgIndex <= High(IsString)) then
+      IsString[ArgIndex] := True;
+    Inc(P);
+  end;
+  for I := 0 to OAS - 1 do
+    if (I <= High(IsString)) and (OA^[I].VType = vtVariant) and not IsString[I] then
+      case TVarData(FOAV^[I]).VType of
+        varShortInt, varByte, varWord:
+          begin
+            OA^[I].VInteger := FOAV^[I];
+            OA^[I].VType := vtInteger;
+          end;
+        varLongWord:
+          begin
+            VarCast(FOAV^[I], FOAV^[I], varInt64);
+            OA^[I].VInt64 := @TVarData(FOAV^[I]).VInt64;
+            OA^[I].VType := vtInt64;
+          end;
+        varInt64, varUInt64:
+          begin
+            OA^[I].VInt64 := @TVarData(FOAV^[I]).VInt64;
+            OA^[I].VType := vtInt64;
+          end;
+      end;
 end;
 
 procedure TJvInterpreterArgs.Delete(const Index: Integer);
