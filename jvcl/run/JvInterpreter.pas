@@ -2373,6 +2373,7 @@ var
   ArrayRec: PJvInterpreterArrayRec;
   Element: TJvInterpreterArrayValues;
   ElementVariant: Variant;
+  LowBound: Integer;
 begin
   if TVarData(V).VType = varArray then
   //JvInterpreterError(ieTypeMistmatch, -1);
@@ -2383,7 +2384,7 @@ begin
     Size := ArrayRec^.Size;
     for I := 0 to Size - 1 do
     begin
-      Element[0] := I;
+      Element[0] := ArrayRec^.BeginPos[0] + I;
       ElementVariant := JvInterpreterArrayGetElement(Element, ArrayRec);
       case TVarData(ElementVariant).VType of
         varInteger, varSmallint:
@@ -2433,31 +2434,33 @@ begin
   end
   else
   begin
-    Size := VarArrayHighBound(V, 1) - VarArrayLowBound(V, 1) + 1;
-    for I := VarArrayLowBound(V, 1) to VarArrayHighBound(V, 1) do
+    LowBound := VarArrayLowBound(V, 1);
+    Size := VarArrayHighBound(V, 1) - LowBound + 1;
+    for I := 0 to Size - 1 do
     begin
-      case TVarData(V[I]).VType of
+      ElementVariant := V[LowBound + I];
+      case TVarData(ElementVariant).VType of
         varInteger, varSmallint:
           begin
-            OAValues[I] := V[I];
-            OA[I].VInteger := V[I];
+            OAValues[I] := ElementVariant;
+            OA[I].VInteger := ElementVariant;
             OA[I].VType := vtInteger;
           end;
         varString, varOleStr:
           begin
-            OAValues[I] := V[I];
+            OAValues[I] := ElementVariant;
             OA[I].VVariant := @OAValues[I];
             OA[I].VType := vtVariant;
           end;
         varBoolean:
           begin
-            OAValues[I] := V[I];
-            OA[I].VBoolean := V[I];
+            OAValues[I] := ElementVariant;
+            OA[I].VBoolean := ElementVariant;
             OA[I].VType := vtBoolean;
           end;
         varDouble:
           begin
-            OAValues[I] := V[I];
+            OAValues[I] := ElementVariant;
             {$IF SizeOf(Extended) = SizeOf(Double)}
             OA[I].VExtended := PExtended(@TVarData(OAValues[I]).VDouble);
             OA[I].VType := vtExtended;
@@ -2469,12 +2472,12 @@ begin
           end;
         varCurrency:
           begin
-            OAValues[I] := V[I];
+            OAValues[I] := ElementVariant;
             OA[I].VCurrency := @TVarData(OAValues[I]).VCurrency;
             OA[I].VType := vtCurrency;
           end;
       else
-        OAValues[I] := V[I];
+        OAValues[I] := ElementVariant;
         OA[I].VVariant := @OAValues[I];
         OA[I].VType := vtVariant;
       end;
@@ -5347,10 +5350,11 @@ procedure TJvInterpreterArgs.OpenArrayFormat(const Index: Integer; const AFormat
 var
   P, E: PChar;
   I, ArgIndex, N: Integer;
-  IsString: array [0..cJvInterpreterMaxArgs] of Boolean;
+  IsString, IsFloat: array [0..cJvInterpreterMaxArgs] of Boolean;
 begin
   OpenArray(Index);
   FillChar(IsString, SizeOf(IsString), 0);
+  FillChar(IsFloat, SizeOf(IsFloat), 0);
   P := PChar(AFormat);
   E := P + Length(AFormat);
   ArgIndex := -1;
@@ -5417,6 +5421,8 @@ begin
       Break;
     if CharInSet(P^, ['S', 's']) and (ArgIndex >= 0) and (ArgIndex <= High(IsString)) then
       IsString[ArgIndex] := True;
+    if CharInSet(P^, ['E', 'e', 'F', 'f', 'G', 'g', 'M', 'm', 'N', 'n']) and (ArgIndex >= 0) and (ArgIndex <= High(IsFloat)) then
+      IsFloat[ArgIndex] := True;
     Inc(P);
   end;
   for I := 0 to OAS - 1 do
@@ -5438,6 +5444,15 @@ begin
             OA^[I].VInt64 := @TVarData(FOAV^[I]).VInt64;
             OA^[I].VType := vtInt64;
           end;
+        {$IF SizeOf(Extended) = SizeOf(Double)}
+        varSingle, varDate:
+          if IsFloat[I] then
+          begin
+            VarCast(FOAV^[I], FOAV^[I], varDouble);
+            OA^[I].VExtended := PExtended(@TVarData(FOAV^[I]).VDouble);
+            OA^[I].VType := vtExtended;
+          end;
+        {$IFEND}
       end;
 end;
 
