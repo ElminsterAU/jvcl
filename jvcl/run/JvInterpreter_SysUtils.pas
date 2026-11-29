@@ -909,64 +909,51 @@ begin
   Value := FormatWorkaround(Args.Values[0], Slice(Args.OA^, Args.OAS));
 end;
 
+{ A script has no buffers: the adapters below return or write back the formatted string. }
+
+function FormatArgs(Args: TJvInterpreterArgs; Index: Integer; const AFormat: string): string;
+begin
+  Args.OpenArrayFormat(Index, AFormat);
+  Result := Format(AFormat, Slice(Args.OA^, Args.OAS));
+end;
+
+function CutTo(const S: string; const Len: Int64): string;
+begin
+  Result := S;
+  if (Len >= 0) and (Len < Length(Result)) then
+    SetLength(Result, Len);
+end;
+
 { procedure FmtStr(var Result: string; const Format: string; const Args: array of const); }
 
 procedure JvInterpreter_FmtStr(var Value: Variant; Args: TJvInterpreterArgs);
-
-  procedure FmtStrWorkaround(var Result: string; const Format: string; const Args: array of const);
-  begin
-    FmtStr(Result, Format, Args);
-  end;
-
 begin
-  Args.OpenArrayFormat(2, Args.Values[1]);
-  FmtStrWorkaround(string(TVarData(Args.Values[0]).vString), Args.Values[1], Slice(Args.OA^, Args.OAS));
+  Args.Values[0] := FormatArgs(Args, 2, Args.Values[1]);
 end;
 
 { function StrFmt(Buffer, Format: PChar; const Args: array of const): PChar; }
 
 procedure JvInterpreter_StrFmt(var Value: Variant; Args: TJvInterpreterArgs);
-
-  function StrFmtWorkaround(Buffer, Format: PChar; const Args: array of const): PChar;
-  begin
-    Result := StrFmt(Buffer, Format, Args);
-  end;
-
 begin
-  Args.OpenArrayFormat(2, string(PChar(string(Args.Values[1]))));
-  Value := string(StrFmtWorkaround(PChar(string(Args.Values[0])), PChar(string(Args.Values[1])), Slice(Args.OA^,
-    Args.OAS)));
+  Value := string(PChar(FormatArgs(Args, 2, string(PChar(string(Args.Values[1]))))));
 end;
 
 { function StrLFmt(Buffer: PChar; MaxLen: Cardinal; Format: PChar; const Args: array of const): PChar; }
 
 procedure JvInterpreter_StrLFmt(var Value: Variant; Args: TJvInterpreterArgs);
-
-  function StrLFmtWorkaround(Buffer: PChar; MaxLen: Cardinal; Format: PChar; const Args: array of const): PChar;
-  begin
-    Result := StrLFmt(Buffer, MaxLen, Format, Args);
-  end;
-
 begin
-  Args.OpenArrayFormat(3, string(PChar(string(Args.Values[2]))));
-  Value := string(StrLFmtWorkaround(PChar(string(Args.Values[0])), Args.Values[1], PChar(string(Args.Values[2])),
-    Slice(Args.OA^, Args.OAS)));
+  Value := string(PChar(CutTo(FormatArgs(Args, 3, string(PChar(string(Args.Values[2])))), Args.Values[1])));
 end;
 
 { function FormatBuf(var Buffer; BufLen: Cardinal; const Format; FmtLen: Cardinal; const Args: array of const): Cardinal; }
 
 procedure JvInterpreter_FormatBuf(var Value: Variant; Args: TJvInterpreterArgs);
-
-  function FormatBufWorkaround(var Buffer; BufLen: Cardinal; const Format; FmtLen: Cardinal;
-    const Args: array of const): Cardinal;
-  begin
-    Result := {$IFDEF RTL250_UP}AnsiStrings.{$ENDIF}FormatBuf(Buffer, BufLen, Format, FmtLen, Args);
-  end;
-
+var
+  S: string;
 begin
-  Args.OpenArray(4);
-  Value := Integer(FormatBufWorkaround(Args.Values[0], Args.Values[1], Args.Values[2], Args.Values[3], Slice(Args.OA^,
-    Args.OAS)));
+  S := CutTo(FormatArgs(Args, 4, CutTo(Args.Values[2], Args.Values[3])), Args.Values[1]);
+  Args.Values[0] := S;
+  Value := Length(S);
 end;
 
 { function FloatToStr(Value: Extended): string; }
