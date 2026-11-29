@@ -1375,6 +1375,7 @@ resourcestring
 
   RsEInterpreter401 = 'Implementation of unit not found';
   RsEInterpreter402 = 'Array and Record types are not allowed as procedure/function parameter';
+  RsEInterpreter403 = 'A function result of an Array or Record type is ';
 
   RsEXOrX = ''' or ''';
 

@@ -6784,6 +6784,8 @@ var
       if (TVarData(FCurrArgs.Values[I]).VType = varArray)
       or (TVarData(FCurrArgs.Values[I]).VType = varRecord) then
         NotImplemented(RsEInterpreter402);
+    if (FunctionDesc <> nil) and (FunctionDesc.ResDataType <> nil) and ((FunctionDesc.ResDataType as TObject) is TJvInterpreterRecordDataType) then
+      NotImplemented(RsEInterpreter403);
   end;
 
 begin
