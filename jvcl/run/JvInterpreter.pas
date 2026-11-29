@@ -2381,6 +2381,8 @@ begin
     ArrayRec := PJvInterpreterArrayRec(TVarData(V).VPointer);
     if ArrayRec^.Dimension > 1 then
       raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
+    if ArrayRec^.Size > Length(OA) then
+      JvInterpreterError(ieTooManyParams, -1);
     Size := ArrayRec^.Size;
     for I := 0 to Size - 1 do
     begin
@@ -2435,6 +2437,8 @@ begin
   else
   begin
     LowBound := VarArrayLowBound(V, 1);
+    if VarArrayHighBound(V, 1) - LowBound + 1 > Length(OA) then
+      JvInterpreterError(ieTooManyParams, -1);
     Size := VarArrayHighBound(V, 1) - LowBound + 1;
     for I := 0 to Size - 1 do
     begin
@@ -6103,17 +6107,19 @@ procedure TJvInterpreterExpression.ReadArgs;
 
   function ReadOpenArray: Variant;
   var
-    Values: TValueArray;
+    Values: array of Variant;
     I: Integer;
   begin
     { open array or set constant }
     NextToken;
+    SetLength(Values, 1);
     Values[0] := Expression1;
     I := 1;
     while TTyp = ttCol do
     begin
       NextToken;
       FCurrArgs.Clear;
+      SetLength(Values, I + 1);
       Values[I] := Expression1;
       Inc(I);
     end;
@@ -6163,6 +6169,8 @@ begin
     while TTyp = ttCol do
     begin
       Inc(I);
+      if I >= Length(LocalArgs.Values) then
+        JvInterpreterError(ieTooManyParams, CurPos);
       NextToken;
       if TTyp = ttIdentifier then
         LocalArgs.FVarNames[I] := Token
@@ -7871,6 +7879,8 @@ begin
           Minus1 := True;
           NextToken;
         end;
+        if Dimension >= Length(ArrayBegin) then
+          JvInterpreterError(ieArrayBadDimension, CurPos);
         TempBegin := StrToInt(FTokenStr);
         try
           ArrayBegin[Dimension] := TempBegin;
@@ -7977,9 +7987,11 @@ var
       VarParam := False;
       VarConst := False;
       NextToken;
-      FunctionDesc.FParamNames[FunctionDesc.ParamCount] := Token;
       if TTyp = ttRB then
         Break;
+      if FunctionDesc.ParamCount >= Length(FunctionDesc.FParamNames) then
+        JvInterpreterError(ieTooManyParams, CurPos);
+      FunctionDesc.FParamNames[FunctionDesc.ParamCount] := Token;
       if TTyp = ttVar then
       begin
         VarParam := True;
@@ -7995,7 +8007,11 @@ var
       begin
         case TTyp of
           ttIdentifier:
-            FunctionDesc.FParamNames[FunctionDesc.ParamCount] := Token;
+            begin
+              if FunctionDesc.ParamCount >= Length(FunctionDesc.FParamNames) then
+                JvInterpreterError(ieTooManyParams, CurPos);
+              FunctionDesc.FParamNames[FunctionDesc.ParamCount] := Token;
+            end;
           ttSemicolon: Break;
           ttRB: Exit;
           ttColon:
@@ -8012,6 +8028,8 @@ var
                   Break;
                 NextToken;
               end;
+              if FunctionDesc.FParamCount >= Length(FunctionDesc.FParamTypeNames) then
+                JvInterpreterError(ieTooManyParams, CurPos);
               FunctionDesc.FParamTypeNames[FunctionDesc.FParamCount] := ParamType;  // for ParamTypeNames
               Inc(FunctionDesc.FParamCount);
               while iBeg < FunctionDesc.FParamCount do
@@ -8030,7 +8048,11 @@ var
               Break;
             end;
           ttCol:
-            Inc(FunctionDesc.FParamCount);
+            begin
+              if FunctionDesc.FParamCount + 1 >= Length(FunctionDesc.FParamNames) then
+                JvInterpreterError(ieTooManyParams, CurPos);
+              Inc(FunctionDesc.FParamCount);
+            end;
         end;
         NextToken;
       end;
