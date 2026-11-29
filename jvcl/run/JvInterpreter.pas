@@ -2406,12 +2406,23 @@ begin
             OA[I].VBoolean := ElementVariant;
             OA[I].VType := vtBoolean;
           end;
-        varDouble, varCurrency:
+        varDouble:
           begin
             OAValues[I] := ElementVariant;
+            {$IF SizeOf(Extended) = SizeOf(Double)}
+            OA[I].VExtended := PExtended(@TVarData(OAValues[I]).VDouble);
+            OA[I].VType := vtExtended;
+            {$ELSE}
             VarCast(OAValues[I], OAValues[I], varCurrency);
-            OA[i].vCurrency := @TVarData(OAValues[i]).vCurrency;
-            OA[i].VType := vtCurrency;
+            OA[I].VCurrency := @TVarData(OAValues[I]).VCurrency;
+            OA[I].VType := vtCurrency;
+            {$IFEND}
+          end;
+        varCurrency:
+          begin
+            OAValues[I] := ElementVariant;
+            OA[I].VCurrency := @TVarData(OAValues[I]).VCurrency;
+            OA[I].VType := vtCurrency;
           end;
       else
         OAValues[I] := ElementVariant;
@@ -2444,12 +2455,23 @@ begin
             OA[I].VBoolean := V[I];
             OA[I].VType := vtBoolean;
           end;
-        varDouble, varCurrency:
+        varDouble:
           begin
-            OAValues[i] := V[i];
+            OAValues[I] := V[I];
+            {$IF SizeOf(Extended) = SizeOf(Double)}
+            OA[I].VExtended := PExtended(@TVarData(OAValues[I]).VDouble);
+            OA[I].VType := vtExtended;
+            {$ELSE}
             VarCast(OAValues[I], OAValues[I], varCurrency);
-            OA[i].vCurrency := @TVarData(OAValues[i]).vCurrency;
-            OA[i].VType := vtCurrency;
+            OA[I].VCurrency := @TVarData(OAValues[I]).VCurrency;
+            OA[I].VType := vtCurrency;
+            {$IFEND}
+          end;
+        varCurrency:
+          begin
+            OAValues[I] := V[I];
+            OA[I].VCurrency := @TVarData(OAValues[I]).VCurrency;
+            OA[I].VType := vtCurrency;
           end;
       else
         OAValues[I] := V[I];
