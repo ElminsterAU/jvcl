@@ -1643,6 +1643,14 @@ begin
       Result := SizeOf(Byte);
     varSmallint:
       Result := SizeOf(Smallint);
+    varWord:
+      Result := SizeOf(Word);
+    varLongWord:
+      Result := SizeOf(LongWord);
+    varBoolean:
+      Result := SizeOf(Boolean);
+    varSingle:
+      Result := SizeOf(Single);
     varDate:
       Result := SizeOf(Double);
     varEmpty, varVariant, varOleStr, varDispatch, varUnknown:
@@ -1675,7 +1683,7 @@ begin
           Result := varString;
       'D', 'd':
         if Cmp(TypeName, 'dword') then
-          Result := varInteger
+          Result := varLongWord
         else
         if Cmp(TypeName, 'double') then
           Result := varDouble;
@@ -1705,7 +1713,7 @@ begin
           Result := varDate;
       'W', 'w':
         if Cmp(TypeName, 'word') then
-          Result := varSmallint
+          Result := varWord
         else
         if Cmp(TypeName, 'wordbool') then
           Result := varBoolean;
@@ -1908,6 +1916,7 @@ var
   AInt: Integer;
  // Abyte : Byte;
   AWord: Word;
+  ALongWord: LongWord;
   APointer: Pointer;
   Str: string;
 begin
@@ -1930,6 +1939,17 @@ begin
       begin
         if (ParamDesc[I] and varByRef) = 0 then
           case ParamDesc[I] of
+            varLongWord:
+              begin
+                ALongWord := JvInterpreterVarAsType(Args.Values[I], varLongWord);
+                {$IFNDEF CPU64}
+                asm
+                  push ALongWord
+                end;
+                {$ELSE}
+                Params[I] := TValue.From(ALongWord);
+                {$ENDIF ~CPU64}
+              end;
             varInteger, { ttByte,} varBoolean:
               begin
                 AInt := Args.Values[I];
@@ -1941,9 +1961,9 @@ begin
                 Params[I] := TValue.From(AInt);
                 {$ENDIF ~CPU64}
               end;
-            varSmallint:
+            varSmallint, varWord:
               begin
-                AWord := Word(Args.Values[I]);
+                AWord := JvInterpreterVarAsType(Args.Values[I], varWord);
                 {$IFNDEF CPU64}
                 asm
                   push AWord
@@ -1968,7 +1988,7 @@ begin
           end
         else
           case ParamDesc[I] and not varByRef of
-            varInteger, { ttByte,} varBoolean:
+            varInteger, { ttByte,} varBoolean, varLongWord:
               begin
                 APointer := @TVarData(Args.Values[I]).VInteger;
                 {$IFNDEF CPU64}
@@ -1979,7 +1999,7 @@ begin
                 Params[I] := TValue.From(APointer);
                 {$ENDIF ~CPU64}
               end;
-            varSmallint:
+            varSmallint, varWord:
               begin
                 APointer := @TVarData(Args.Values[I]).vSmallInt;
                 {$IFNDEF CPU64}
@@ -2013,6 +2033,18 @@ begin
           Result := Boolean(Ord(fFunc()));
           {$ELSE}
           Result := Boolean(Ord(System.Rtti.Invoke(@Func, Params, System.TypInfo.TCallConv.ccStdCall, TypeInfo(Boolean), True).AsType<Boolean>()));
+          {$ENDIF ~CPU64}
+        varWord:
+          {$IFNDEF CPU64}
+          Result := wFunc();
+          {$ELSE}
+          Result := System.Rtti.Invoke(@Func, Params, System.TypInfo.TCallConv.ccStdCall, TypeInfo(Word), True).AsType<Word>();
+          {$ENDIF ~CPU64}
+        varLongWord:
+          {$IFNDEF CPU64}
+          Result := LongWord(iFunc());
+          {$ELSE}
+          Result := System.Rtti.Invoke(@Func, Params, System.TypInfo.TCallConv.ccStdCall, TypeInfo(LongWord), True).AsType<LongWord>();
           {$ENDIF ~CPU64}
         varEmpty:
           {$IFNDEF CPU64}
@@ -2212,6 +2244,12 @@ begin
       PByte(P)^ := Value;
     varSmallint:
       PSmallInt(P)^ := Value;
+    varWord:
+      PWord(P)^ := JvInterpreterVarAsType(Value, varWord);
+    varLongWord:
+      PLongWord(P)^ := JvInterpreterVarAsType(Value, varLongWord);
+    varBoolean:
+      PBoolean(P)^ := Value;
     varDate:
       PDouble(P)^ := Value;
     varString:
@@ -2250,6 +2288,12 @@ begin
       Result := Byte(P^);
     varSmallint:
       Result := Smallint(P^);
+    varWord:
+      Result := Word(P^);
+    varLongWord:
+      Result := LongWord(P^);
+    varBoolean:
+      Result := Boolean(P^);
     varDate:
       Result := TDateTime(P^);
     varString:
@@ -2507,6 +2551,10 @@ begin
         Result := '';
       varInteger, varSmallint, varByte:
         Result := 0;
+      varWord:
+        Result := Word(0);
+      varLongWord:
+        Result := LongWord(0);
       varBoolean:
         Result := False;
       varSingle, varDouble, varCurrency, varDate:
@@ -2519,6 +2567,15 @@ begin
   end
   else
   begin
+    if ((VarType = varWord) or (VarType = varLongWord)) and
+      (TVarData(V).VType in [varShortInt, varByte, varSmallint, varWord, varInteger, varLongWord, varInt64]) then
+    begin
+      if VarType = varWord then
+        Result := Word(Int64(V))
+      else
+        Result := LongWord(Int64(V));
+    end
+    else
     if TVarData(V).VType = varArray then
     begin
       TVarData(Result) := TVarData(V);
@@ -2619,6 +2676,10 @@ begin
         Result := '';
       varInteger, varSmallint, varByte:
         Result := 0;
+      varWord:
+        Result := Word(0);
+      varLongWord:
+        Result := LongWord(0);
       varBoolean:
         Result := False;
       varSingle, varDouble, varCurrency, varDate:
@@ -5072,9 +5133,14 @@ var
 
   begin
     case TVarData(Param).VType of
-      varInteger:
+      varShortInt, varByte, varSmallint, varWord, varInteger:
         begin
           Int := Param;
+          AddParam1(varInteger, SizeOf(Int), Int);
+        end;
+      varLongWord:
+        begin
+          Int := Integer(TVarData(Param).VLongWord);
           AddParam1(varInteger, SizeOf(Int), Int);
         end;
       varDouble, varCurrency:
@@ -5727,6 +5793,9 @@ begin
           if Stub <> 0 then
             JvInterpreterError(ieIntegerRequired, FParser.Pos);
         end
+        else
+        if (Int < 0) and (FTokenStr[1] = '$') then
+          FToken := LongWord(Int)
         else
           FToken := Int;
       end;
