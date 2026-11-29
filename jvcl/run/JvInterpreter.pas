@@ -1568,9 +1568,13 @@ begin
   Move(AB[0], lp^, liLen);
 end;
 
+const
+  cJvInterpreterDeclared = 1;
+
 function R2V(const ARecordType: string; ARec: Pointer): Variant;
 begin
   TVarData(Result).VPointer := TJvInterpreterRecHolder.Create(ARecordType, ARec);
+  TVarData(Result).Reserved1 := 0;
   TVarData(Result).VType := varRecord;
 end;
 
@@ -2582,6 +2586,20 @@ begin
   varclear(V);
 end;
 
+function JvInterpreterVarIsBorrowed(const V: Variant): Boolean;
+begin
+  Result := (TVarData(V).VType = varArray) or
+    (TVarData(V).VType = varRecord) and (TVarData(V).Reserved1 = cJvInterpreterDeclared);
+end;
+
+procedure JvInterpreterVarRelease(var V: Variant);
+begin
+  if JvInterpreterVarIsBorrowed(V) then
+    VarClear(V)
+  else
+    JvInterpreterVarFree(V);
+end;
+
 {
 function VarAsType2(const V: Variant; VarType: Integer): Variant;
 begin
@@ -2653,6 +2671,8 @@ begin
   VarRec.Identifier := Identifier;
   VarRec.UnitName := UnitName;
   JvInterpreterVarCopy(VarRec.Value, Value);
+  if TVarData(VarRec.Value).VType = varRecord then
+    TVarData(VarRec.Value).Reserved1 := cJvInterpreterDeclared;
   VarRec.Typ := Typ;
   VarRec.VTyp := VTyp;
   Insert(0, VarRec);
@@ -5492,7 +5512,7 @@ end;
 
 destructor TJvInterpreterExpression.Destroy;
 begin
-  JvInterpreterVarFree(FVResult);
+  JvInterpreterVarRelease(FVResult);
   FAdapter.Free;
   FArgs.Free;
   FPStream.Free;
@@ -5539,7 +5559,7 @@ end;
 
 procedure TJvInterpreterExpression.Init;
 begin
-  JvInterpreterVarFree(FVResult);
+  JvInterpreterVarRelease(FVResult);
   FExpStackPtr := -1;
   // Parse;
   FParser.Init;
@@ -6250,7 +6270,7 @@ begin
     FCurrArgs.Assignment;
   FCurrArgs.ReturnIndexed := False;
 
-  JvInterpreterVarFree(Result);
+  JvInterpreterVarRelease(Result);
   if GetValue(Identifier, Result, FCurrArgs) then
   begin
     if TVarData(Result).VType = varRecord then
@@ -6598,7 +6618,7 @@ var
     FFunctionContext := FC;
     PFunctionContext(FFunctionContext).LocalVars := TJvInterpreterVarList.Create;
     FFunctionStack.Add(FFunctionContext);
-    JvInterpreterVarFree(FVResult);
+    JvInterpreterVarRelease(FVResult);
     if FunctionDesc <> nil then
     begin
       FCurrArgs.FHasVars := False;
@@ -6654,6 +6674,8 @@ var
     end;
 
   begin
+    if JvInterpreterVarIsBorrowed(FVResult) then
+      VarClear(FVResult);
     FCurrArgs.Free;
     FCurrArgs := FunArgs;
     if Ok then
@@ -7115,7 +7137,7 @@ begin
     end;
   end;
   { normal (not method) assignmnent }
-  JvInterpreterVarFree(FVResult);
+  JvInterpreterVarRelease(FVResult);
   { push args }
   MyArgs := FCurrArgs;
   FCurrArgs := TJvInterpreterArgs.Create;
@@ -8851,6 +8873,7 @@ begin
   JvInterpreterVarCopy(Value, R2V(Identifier, Rec));
   RecHolder := TJvInterpreterRecHolder(TVarData(Value).VPointer);
   RecHolder.JvInterpreterRecord := Self;
+  TVarData(Value).Reserved1 := cJvInterpreterDeclared;
 end;
 
 //=== { TJvInterpreterRecordDataType } =======================================
