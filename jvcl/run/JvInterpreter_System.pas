@@ -505,14 +505,37 @@ begin
 end;
 //---pfh
 
-{ procedure SetLength(var s: ShortString; newLength: Integer); }
+{ procedure SetLength(var S; NewLength: Integer); }
 
 procedure JvInterpreter_SetLength(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  T: TVarType;
+  S: string;
+  OldLength, NewLength: Integer;
 begin
-  if TVarData(Args.Values[0]).vType <> varArray then
-    SetLength(string(TVarData(Args.Values[0]).vString), Integer(Args.Values[1]))
+  T := TVarData(Args.Values[0]).vType;
+  if T = varArray then
+    JvInterpreterArraySetLength(Args.Values[0], Integer(Args.Values[1]))
   else
-    JvInterpreterArraySetLength(Args.Values[0], Integer(Args.Values[1]));
+  if (T = varString) or (T = varUString) or (T = varOleStr) then
+  begin
+    S := Args.Values[0];
+    OldLength := Length(S);
+    NewLength := Integer(Args.Values[1]);
+    SetLength(S, NewLength);
+    if NewLength > OldLength then
+      FillChar(S[OldLength + 1], NativeInt(NewLength - OldLength) * SizeOf(Char), 0);
+    case T of
+      varString:
+        Args.Values[0] := AnsiString(S);
+      varOleStr:
+        Args.Values[0] := WideString(S);
+    else
+      Args.Values[0] := S;
+    end;
+  end
+  else
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(T), 'String');
 end;
 
 {procedure High(var Value: Variant; Args: TJvInterpreterArgs);}
