@@ -2355,7 +2355,19 @@ begin
   ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryDynamicArraysSupportIsMadeForO);
+  if ASize < 0 then
+    raise ERangeError.CreateRes(@RsERangeCheckError);
   OldSize := ArrayRec^.Size;
+  if ArrayRec^.ItemType = varString then
+  begin
+    while TStringList(ArrayRec^.Memory).Count > ASize do
+      TStringList(ArrayRec^.Memory).Delete(TStringList(ArrayRec^.Memory).Count - 1);
+    while TStringList(ArrayRec^.Memory).Count < ASize do
+      TStringList(ArrayRec^.Memory).Add('');
+    ArrayRec^.EndPos[0] := ArrayRec^.EndPos[0] + (ASize - OldSize);
+    ArrayRec^.Size := GetArraySize(ArrayRec^.Dimension, ArrayRec^.BeginPos, ArrayRec^.EndPos);
+    Exit;
+  end;
   if OldSize > ASize then
   begin
     for I := ASize to OldSize - 1 do
@@ -2420,36 +2432,53 @@ begin
     JvInterpreterError(ieArrayIndexOutOfBounds, -1);
   ArrayRec^.EndPos[0] := ArrayRec^.EndPos[0] - 1;
   ArrayRec^.Size := GetArraySize(ArrayRec^.Dimension, ArrayRec^.BeginPos, ArrayRec^.EndPos);
-  if ArrayRec^.ItemType = varEmpty then
-    JvInterpreterVarFree(Variant(PVarData(PAnsiChar(ArrayRec^.Memory) +
-      (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^));
-  Move((PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0] + 1) * ArrayRec^.ElementSize)^,
-    (PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^,
-    (ArrayRec^.EndPos[0] - AElement + 1) * ArrayRec^.ElementSize);
-  ReallocMem(ArrayRec^.Memory, ArrayRec^.Size * ArrayRec^.ElementSize);
+  if ArrayRec^.ItemType = varString then
+    TStringList(ArrayRec^.Memory).Delete(AElement - ArrayRec^.BeginPos[0])
+  else
+  begin
+    if ArrayRec^.ItemType = varEmpty then
+      JvInterpreterVarFree(Variant(PVarData(PAnsiChar(ArrayRec^.Memory) +
+        (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^));
+    Move((PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0] + 1) * ArrayRec^.ElementSize)^,
+      (PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^,
+      (ArrayRec^.EndPos[0] - AElement + 1) * ArrayRec^.ElementSize);
+    ReallocMem(ArrayRec^.Memory, ArrayRec^.Size * ArrayRec^.ElementSize);
+  end;
 
 end;
 
 procedure JvInterpreterArrayElementInsert(AArray: Variant; AElement: Integer; Value: Variant);
 var
   ArrayRec: PJvInterpreterArrayRec;
+  Element: TJvInterpreterArrayValues;
+  Slot: PAnsiChar;
 begin
   ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   if (AElement < ArrayRec^.BeginPos[0]) or (AElement > ArrayRec^.EndPos[0]) then
     JvInterpreterError(ieArrayIndexOutOfBounds, -1);
+  if ArrayRec^.ItemType = varString then
+    TStringList(ArrayRec^.Memory).Insert(AElement - ArrayRec^.BeginPos[0], '')
+  else
+  begin
+    ReallocMem(ArrayRec^.Memory, (ArrayRec^.Size + 1) * ArrayRec^.ElementSize);
+    Slot := PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize;
+    Move(Slot^, (Slot + ArrayRec^.ElementSize)^, (ArrayRec^.EndPos[0] - AElement + 1) * ArrayRec^.ElementSize);
+    FillChar(Slot^, ArrayRec^.ElementSize, 0);
+  end;
   ArrayRec^.EndPos[0] := ArrayRec^.EndPos[0] + 1;
   ArrayRec^.Size := GetArraySize(ArrayRec^.Dimension, ArrayRec^.BeginPos, ArrayRec^.EndPos);
-  ReallocMem(ArrayRec^.Memory, ArrayRec^.Size * ArrayRec^.ElementSize);
-  Move((PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^,
-    (PAnsiChar(ArrayRec^.Memory) + (AElement - ArrayRec^.BeginPos[0] + 1) * ArrayRec^.ElementSize)^,
-    (ArrayRec^.EndPos[0] - AElement) * ArrayRec^.ElementSize);
-  if ArrayRec^.ItemType = varEmpty then
-    ArrayRec^.DT.Init(Variant(PVarData(PAnsiChar(ArrayRec^.Memory) +
-      (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^));
-  JvInterpreterVarAssignment(Variant(PVarData(PAnsiChar(ArrayRec^.Memory) +
-    (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^), Value);
+  Element[0] := AElement;
+  try
+    if ArrayRec^.ItemType = varEmpty then
+      ArrayRec^.DT.Init(Variant(PVarData(PAnsiChar(ArrayRec^.Memory) +
+        (AElement - ArrayRec^.BeginPos[0]) * ArrayRec^.ElementSize)^));
+    JvInterpreterArraySetElement(Element, Value, ArrayRec);
+  except
+    JvInterpreterArrayElementDelete(AArray, AElement);
+    raise;
+  end;
 end;
 
 procedure V2OA(V: Variant; var OA: TOpenArray; var OAValues: TValueArray;
