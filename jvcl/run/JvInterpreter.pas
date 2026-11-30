@@ -1086,12 +1086,22 @@ type
       const AVarType: TVarType); override;
   end;
 
-  TJvRecordVariantType = class(TJvSimpleVariantType);
+  TJvRecordVariantType = class(TJvSimpleVariantType)
+  public
+    procedure CastTo(var Dest: TVarData; const Source: TVarData;
+      const AVarType: TVarType); override;
+  end;
+
   TJvObjectVariantType = class(TJvSimpleVariantType);
   TJvClassVariantType = class(TJvSimpleVariantType);
   TJvPointerVariantType = class(TJvSimpleVariantType);
   TJvSetVariantType = class(TJvSimpleVariantType);
-  TJvArrayVariantType = class(TJvSimpleVariantType);
+
+  TJvArrayVariantType = class(TJvSimpleVariantType)
+  public
+    procedure CastTo(var Dest: TVarData; const Source: TVarData;
+      const AVarType: TVarType); override;
+  end;
 
   EJvInterpreterError = class(Exception)
   private
@@ -1414,6 +1424,23 @@ procedure TJvSimpleVariantType.Copy(var Dest: TVarData;
   const Source: TVarData; const Indirect: Boolean);
 begin
   SimplisticCopy(Dest, Source, Indirect);
+end;
+
+//=== { TJvRecordVariantType } ===============================================
+
+procedure TJvRecordVariantType.CastTo(var Dest: TVarData;
+  const Source: TVarData; const AVarType: TVarType);
+begin
+  JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(AVarType),
+    TJvInterpreterRecHolder(Source.VPointer).RecordType);
+end;
+
+//=== { TJvArrayVariantType } ================================================
+
+procedure TJvArrayVariantType.CastTo(var Dest: TVarData;
+  const Source: TVarData; const AVarType: TVarType);
+begin
+  JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(AVarType), 'Array');
 end;
 
 function varRecord: TVarType;
@@ -2221,6 +2248,14 @@ begin
   end;
 end;
 
+procedure RefuseRecordOrArrayAs(const V: Variant; const ATarget: string);
+begin
+  if TVarData(V).VType = varRecord then
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, ATarget, TJvInterpreterRecHolder(TVarData(V).VPointer).RecordType);
+  if TVarData(V).VType = varArray then
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, ATarget, 'Array');
+end;
+
 { Set element for array }
 
 procedure JvInterpreterArraySetElement(Element: TJvInterpreterArrayValues; Value: Variant;
@@ -2261,7 +2296,10 @@ begin
       JvInterpreterVarAssignment(Variant(PVarData(P)^), Value);
   else
     if JvInterpreterArrayRec^.ItemType = varObject then
+    begin
+      RefuseRecordOrArrayAs(Value, 'TObject');
       TObject(P^) := V2O(Value);
+    end;
   end;
 end;
 
@@ -2580,12 +2618,6 @@ begin
         Result := LongWord(Int64(V));
     end
     else
-    if TVarData(V).VType = varArray then
-    begin
-      TVarData(Result) := TVarData(V);
-      TVarData(Result).VType := VarType;
-    end
-    else
     if (VarType = varEmpty) and not VarIsEmpty(V) then
       Result := V  // because any cast to unassigned = unassigned
     else
@@ -2629,7 +2661,14 @@ begin
           Typ2Size(SourceRecHolder.JvInterpreterRecord.Fields[I].Typ));
   end
   else
+  begin
+    if TVarData(Dest).VType = varRecord then
+      JvInterpreterErrorN2(ieIncompatibleTypes, -1, TJvInterpreterRecHolder(TVarData(Dest).VPointer).RecordType,
+        VarTypeAsText(TVarData(Source).VType));
+    if TVarData(Dest).VType = varArray then
+      JvInterpreterErrorN2(ieIncompatibleTypes, -1, 'Array', VarTypeAsText(TVarData(Source).VType));
     Dest := Source;
+  end;
 end;
 
 procedure JvInterpreterVarCopy(var Dest: Variant; const Source: Variant);
@@ -4440,6 +4479,7 @@ var
       { typecasting }
       begin
         CheckAction(Expression, Args, JvInterpreterClass.Data);
+        RefuseRecordOrArrayAs(Args.Values[0], Identifier);
         Value := Args.Values[0];
         if TVarData(Value).VType <> varClass then
           TVarData(Value).VType := varObject;
@@ -4560,6 +4600,7 @@ var
     Result := VT <> varEmpty;
     if Result then
     begin
+      RefuseRecordOrArrayAs(Args.Values[0], Identifier);
       Value := Args.Values[0];
       TVarData(Value).VType := VT;
     end;
@@ -6428,7 +6469,7 @@ begin
     if TVarData(Variable).VType = varArray then
     begin
       { Get array value }
-      PP := PJvInterpreterArrayRec(NativeInt(JvInterpreterVarAsType(Variable, {$IFDEF CPU64}varInt64{$ELSE}varInteger{$ENDIF})));
+      PP := PJvInterpreterArrayRec(TVarData(Variable).VPointer);
       if Args.Count > PP.Dimension then
         JvInterpreterError(ieArrayTooManyParams, -1)
       else
@@ -6514,7 +6555,7 @@ begin
     if TVarData(Variable).VType = varArray then
     begin
       { Get array value }
-      PP := PJvInterpreterArrayRec(NativeInt(JvInterpreterVarAsType(Variable, {$IFDEF CPU64}varInt64{$ELSE}varInteger{$ENDIF})));
+      PP := PJvInterpreterArrayRec(TVarData(Variable).VPointer);
       if Args.Count > PP.Dimension then
         JvInterpreterError(ieArrayTooManyParams, -1)
       else
