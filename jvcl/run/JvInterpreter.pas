@@ -2662,6 +2662,8 @@ var
 begin
   if TVarData(Source).VType = varArray then
   begin
+    if (TVarData(Dest).VType = varArray) and (TVarData(Dest).VPointer = TVarData(Source).VPointer) then
+      Exit;
     NotImplemented(RsArrayToArrayAssignment);
     // TVarData(Dest) := TVarData(Source);
   end
