@@ -342,9 +342,19 @@ end;
 { function Ord(const A: Variant): Integer; }
 
 procedure JvInterpreter_Ord(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  if VarType(Args.Values[0]) = varString then
-    Value := Ord(VarToStr(Args.Values[0])[1])
+  if VarIsStr(Args.Values[0]) then
+  begin
+    S := VarToStr(Args.Values[0]);
+    if S = '' then
+      raise ERangeError.CreateRes(@RsERangeCheckError);
+    Value := Ord(S[1]);
+  end
+  else
+  if VarType(Args.Values[0]) = varBoolean then
+    Value := Ord(Boolean(Args.Values[0]))
   else
     Value := Integer(Args.Values[0]);
 end;
