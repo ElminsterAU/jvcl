@@ -2567,6 +2567,10 @@ begin
   end
   else
   begin
+    if (TVarData(V).VType = varRecord) and (VarType <> varEmpty) and (VarType <> varVariant) and
+      (VarType <> varRecord) then
+      JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(VarType),
+        TJvInterpreterRecHolder(TVarData(V).VPointer).RecordType);
     if ((VarType = varWord) or (VarType = varLongWord)) and
       (TVarData(V).VType in [varShortInt, varByte, varSmallint, varWord, varInteger, varLongWord, varInt64]) then
     begin
@@ -2608,6 +2612,9 @@ begin
         TJvInterpreterRecHolder(TVarData(Source).VPointer).RecordType);
     DestRecHolder := TJvInterpreterRecHolder(TVarData(Dest).VPointer);
     SourceRecHolder := TJvInterpreterRecHolder(TVarData(Source).VPointer);
+    if (SourceRecHolder.JvInterpreterRecord = nil) or
+      (DestRecHolder.JvInterpreterRecord <> SourceRecHolder.JvInterpreterRecord) then
+      JvInterpreterErrorN2(ieIncompatibleTypes, -1, DestRecHolder.RecordType, SourceRecHolder.RecordType);
     for I := 0 to SourceRecHolder.JvInterpreterRecord.FieldCount - 1 do
       if SourceRecHolder.JvInterpreterRecord.Fields[I].Typ = varEmpty then
         JvInterpreterVarAssignment(Variant(PVarData(PAnsiChar(DestRecHolder.Rec) +
