@@ -428,9 +428,9 @@ procedure JvInterpreter_Delete(var Value: Variant; Args: TJvInterpreterArgs);
 var
   S: string;
 begin
-  S := Args.Values[0];
+  S := JvInterpreterVarStringArg(Args.Values[0]);
   Delete(S, Integer(Args.Values[1]), Integer(Args.Values[2]));
-  Args.Values[0] := S;
+  JvInterpreterSetVarStringArg(Args.Values[0], S);
   Value := S;
 end;
 
@@ -440,9 +440,9 @@ procedure JvInterpreter_Insert(var Value: Variant; Args: TJvInterpreterArgs);
 var
   S: string;
 begin
-  S := Args.Values[1];
+  S := JvInterpreterVarStringArg(Args.Values[1]);
   Insert(string(Args.Values[0]), S, Integer(Args.Values[2]));
-  Args.Values[1] := S;
+  JvInterpreterSetVarStringArg(Args.Values[1], S);
   Value := S;
 end;
 
@@ -509,33 +509,21 @@ end;
 
 procedure JvInterpreter_SetLength(var Value: Variant; Args: TJvInterpreterArgs);
 var
-  T: TVarType;
   S: string;
   OldLength, NewLength: Integer;
 begin
-  T := TVarData(Args.Values[0]).vType;
-  if T = varArray then
+  if TVarData(Args.Values[0]).vType = varArray then
     JvInterpreterArraySetLength(Args.Values[0], Integer(Args.Values[1]))
   else
-  if (T = varString) or (T = varUString) or (T = varOleStr) then
   begin
-    S := Args.Values[0];
+    S := JvInterpreterVarStringArg(Args.Values[0]);
     OldLength := Length(S);
     NewLength := Integer(Args.Values[1]);
     SetLength(S, NewLength);
     if NewLength > OldLength then
       FillChar(S[OldLength + 1], NativeInt(NewLength - OldLength) * SizeOf(Char), 0);
-    case T of
-      varString:
-        Args.Values[0] := AnsiString(S);
-      varOleStr:
-        Args.Values[0] := WideString(S);
-    else
-      Args.Values[0] := S;
-    end;
-  end
-  else
-    JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(T), 'String');
+    JvInterpreterSetVarStringArg(Args.Values[0], S);
+  end;
 end;
 
 {procedure High(var Value: Variant; Args: TJvInterpreterArgs);}

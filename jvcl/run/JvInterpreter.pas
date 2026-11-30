@@ -1211,6 +1211,12 @@ procedure JvInterpreterVarAssignment(var Dest: Variant; const Source: Variant);
 
 function JvInterpreterVarAsType(const V: Variant; const VarType: Integer): Variant;
 
+{ read a string argument; any other type is refused }
+function JvInterpreterVarStringArg(const V: Variant): string;
+
+{ write a string back to an argument as the string type it held }
+procedure JvInterpreterSetVarStringArg(var V: Variant; const S: string);
+
 { properly free var variable and set it content to empty }
 procedure JvInterpreterVarFree(var V: Variant);
 
@@ -2608,6 +2614,28 @@ end;
 { ########################## Array support ########################## }
 
 { ************************ extended variants ************************ }
+
+function JvInterpreterVarStringArg(const V: Variant): string;
+begin
+  case TVarData(V).VType of
+    varString, varUString, varOleStr:
+      Result := V;
+  else
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), 'String');
+  end;
+end;
+
+procedure JvInterpreterSetVarStringArg(var V: Variant; const S: string);
+begin
+  case TVarData(V).VType of
+    varString:
+      V := AnsiString(S);
+    varOleStr:
+      V := WideString(S);
+  else
+    V := S;
+  end;
+end;
 
 function JvInterpreterVarAsType(const V: Variant; const VarType: Integer): Variant;
 begin

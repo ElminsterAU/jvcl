@@ -401,8 +401,22 @@ end;
 { function AnsiExtractQuotedStr(var Src: PChar; Quote: Char): string; }
 
 procedure JvInterpreter_AnsiExtractQuotedStr(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S, Quote: string;
+  P: PChar;
 begin
-  Value := AnsiExtractQuotedStr(PChar(TVarData(Args.Values[0]).vPointer), string(Args.Values[1])[1]);
+  S := JvInterpreterVarStringArg(Args.Values[0]);
+  Quote := Args.Values[1];
+  if Quote = '' then
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(Args.Values[1]).VType), 'Char');
+  if Quote[1] = #0 then
+    Value := ''
+  else
+  begin
+    P := PChar(S);
+    Value := AnsiExtractQuotedStr(P, Quote[1]);
+    JvInterpreterSetVarStringArg(Args.Values[0], Copy(S, P - PChar(S) + 1, MaxInt));
+  end;
 end;
 
 { function AdjustLineBreaks(const S: string): string; }
@@ -1216,8 +1230,12 @@ end;
 { procedure DateTimeToString(var Result: string; const Format: string; DateTime: TDateTime); }
 
 procedure JvInterpreter_DateTimeToString(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  DateTimeToString(string(TVarData(Args.Values[0]).vString), Args.Values[1], Args.Values[2]);
+  S := JvInterpreterVarStringArg(Args.Values[0]);
+  DateTimeToString(S, Args.Values[1], Args.Values[2]);
+  JvInterpreterSetVarStringArg(Args.Values[0], S);
 end;
 
 { function SysErrorMessage(ErrorCode: Integer): string; }
