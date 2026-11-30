@@ -1360,6 +1360,7 @@ resourcestring
   RsEInterpreter188 = 'Invalid type of argument in call to function ''%s''';
   RsEInterpreter189 = 'Invalid type of result in call to function ''%s''';
   RsEInterpreter190 = 'Invalid calling convention for function ''%s''';
+  RsEInterpreter191 = 'Only a whole variable can be passed as a var parameter';
 
   RsEInterpreter201 = 'Calling ''%0:s'' failed: ''%1:s''';
 

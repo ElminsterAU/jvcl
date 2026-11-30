@@ -249,6 +249,7 @@ type
   TJvInterpreterArgs = class(TObject)
   private
     FVarNames: TNameArray;
+    FVarExprs: array [0..cJvInterpreterMaxArgs] of Boolean;
     FHasVars: Boolean;
     { open array parameter support }
     { allocates memory only if necessary }
@@ -855,6 +856,7 @@ type
     FTTyp: TTokenKind;
     FTokenStr: string;
     FPrevTTyp: TTokenKind;
+    FTokenCount: Int64;
     FAllowAssignment: Boolean;
     FArgs: TJvInterpreterArgs; { data }
     FCurrArgs: TJvInterpreterArgs; { pointer to current }
@@ -1300,6 +1302,7 @@ const
   ieDirectInvalidArgument = ieFunctionBase + 8;
   ieDirectInvalidResult = ieFunctionBase + 9;
   ieDirectInvalidConvention = ieFunctionBase + 10;
+  ieWholeVariableRequired = ieFunctionBase + 11;
 
   {$IFDEF JvInterpreter_OLEAUTO}
   ieOleAuto = ieFunctionBase + 21;
@@ -4120,6 +4123,9 @@ begin
   if Args.Count < ParamCount then
     JvInterpreterError(ieNotEnoughParams, -1);
 
+  for I := 0 to Args.Count - 1 do
+    if ((ParamTypes[I] and varByRef) <> 0) and Args.FVarExprs[I] then
+      JvInterpreterError(ieWholeVariableRequired, -1);
   Args.FHasVars := False;
   Args.Types := ParamTypes;
   for I := 0 to Args.Count - 1 do
@@ -5870,6 +5876,7 @@ begin
     FBacked := False
   else
   begin
+    Inc(FTokenCount);
     FPrevTTyp := FTTyp;
     if FParsed then
       ReadToken
@@ -6334,6 +6341,7 @@ var
   LocalArgs: TJvInterpreterArgs;
   I: Integer;
   SK: TTokenKind;
+  ArgStart: Int64;
 begin
   LocalArgs := FCurrArgs;
   FCurrArgs := TJvInterpreterArgs.Create;
@@ -6350,6 +6358,7 @@ begin
       LocalArgs.FVarNames[I] := Token
     else
       LocalArgs.FVarNames[I] := '';
+    ArgStart := FTokenCount;
 
     FCurrArgs.Clear;
     if TTyp = ttLS then
@@ -6364,6 +6373,7 @@ begin
     end
     else
       JvInterpreterVarCopy(LocalArgs.Values[I], Expression1);
+    LocalArgs.FVarExprs[I] := (LocalArgs.FVarNames[I] <> '') and (FTokenCount <> ArgStart + 1);
 
     while TTyp = ttCol do
     begin
@@ -6375,11 +6385,13 @@ begin
         LocalArgs.FVarNames[I] := Token
       else
         LocalArgs.FVarNames[I] := '';
+      ArgStart := FTokenCount;
       FCurrArgs.Clear;
       if TTyp = ttLS then
         LocalArgs.Values[I] := ReadOpenArray
       else
         JvInterpreterVarCopy(LocalArgs.Values[I], Expression1);
+      LocalArgs.FVarExprs[I] := (LocalArgs.FVarNames[I] <> '') and (FTokenCount <> ArgStart + 1);
     end;
     if TTyp <> SK then
       if SK = ttRB then
@@ -8770,9 +8782,11 @@ end;
 procedure TJvInterpreterUnit.ExecFunction(Fun: TJvInterpreterFunctionDesc);
 var
   OldUnitName: string;
+  OldTokenCount: Int64;
   S: string;
 begin
   PushState;
+  OldTokenCount := FTokenCount;
   FAllowAssignment := True;
   OldUnitName := FCurUnitName;
   try
@@ -8801,6 +8815,7 @@ begin
       Source := S;
     end;
     PopState;
+    FTokenCount := OldTokenCount;
   end;
 end;
 

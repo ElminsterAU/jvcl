@@ -55,7 +55,7 @@ type
   end;
 
 const
-  JvInterpreterErrors: array [0..52] of TJvInterpreterErrorsDescr =
+  JvInterpreterErrors: array [0..53] of TJvInterpreterErrorsDescr =
     ((ID: 0; Description: RsEInterpreter0),
      (ID: 1; Description: RsEInterpreter1),
      (ID: 2; Description: RsEInterpreter2),
@@ -102,6 +102,7 @@ const
      (ID: 188; Description: RsEInterpreter188),
      (ID: 189; Description: RsEInterpreter189),
      (ID: 190; Description: RsEInterpreter190),
+     (ID: 191; Description: RsEInterpreter191),
 
      (ID: 201; Description: RsEInterpreter201),
 
