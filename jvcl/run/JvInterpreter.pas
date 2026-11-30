@@ -2603,6 +2603,9 @@ begin
   else
   if TVarData(Source).VType = varRecord then
   begin
+    if TVarData(Dest).VType <> varRecord then
+      JvInterpreterErrorN2(ieIncompatibleTypes, -1, 'Variant',
+        TJvInterpreterRecHolder(TVarData(Source).VPointer).RecordType);
     DestRecHolder := TJvInterpreterRecHolder(TVarData(Dest).VPointer);
     SourceRecHolder := TJvInterpreterRecHolder(TVarData(Source).VPointer);
     for I := 0 to SourceRecHolder.JvInterpreterRecord.FieldCount - 1 do
