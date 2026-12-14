@@ -127,7 +127,7 @@ end;
 
 procedure JvInterpreter_Move(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Move(Args.Values[0], Args.Values[1], Args.Values[2]);
+  JvInterpreterErrorN(ieDirectInvalidArgument, -1, 'Move');
 end;
 
 { function ParamCount: Integer; }

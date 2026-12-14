@@ -750,8 +750,12 @@ end;
 { procedure CreateForm(InstanceClass: TComponentClass; var Reference); }
 
 procedure TApplication_CreateForm(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Instance: TComponent;
 begin
-  TApplication(Args.Obj).CreateForm(TComponentClass(V2C(Args.Values[0])), Args.Values[1]);
+  JvInterpreterCheckVarObjectOut(Args.Values[1]);
+  TApplication(Args.Obj).CreateForm(TComponentClass(V2C(Args.Values[0])), Instance);
+  Args.Values[1] := O2V(Instance);
 end;
 
 { procedure HandleException(Sender: TObject); }

@@ -485,7 +485,7 @@ end;
 
 procedure TWinControl_Broadcast(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  TWinControl(Args.Obj).Broadcast(Args.Values[0]);
+  JvInterpreterErrorN(ieDirectInvalidArgument, -1, 'Broadcast');
 end;
 
 { function CanFocus: Boolean; }

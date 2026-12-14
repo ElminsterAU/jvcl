@@ -498,15 +498,29 @@ end;
 { function FileRead(Handle: Integer; var Buffer; Count: Integer): Integer; }
 
 procedure JvInterpreter_FileRead(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
+  Count: Integer;
 begin
-  Value := FileRead(Args.Values[0], TVarData(Args.Values[1]).vInteger, Args.Values[2]);
+  JvInterpreterCheckVarBufferOut(Args.Values[1], Args.Values[2]);
+  SetLength(Buffer, Integer(Args.Values[2]));
+  Count := FileRead(Args.Values[0], Pointer(Buffer)^, Length(Buffer));
+  if Count >= 0 then
+  begin
+    SetLength(Buffer, Count);
+    JvInterpreterSetVarBufferArg(Args.Values[1], Buffer);
+  end;
+  Value := Count;
 end;
 
 { function FileWrite(Handle: Integer; const Buffer; Count: Integer): Integer; }
 
 procedure JvInterpreter_FileWrite(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
 begin
-  Value := FileWrite(Args.Values[0], Args.Values[1], Args.Values[2]);
+  Buffer := JvInterpreterVarBufferArg(Args.Values[1], Args.Values[2]);
+  Value := FileWrite(Args.Values[0], Pointer(Buffer)^, Length(Buffer));
 end;
 
 { function FileSeek(Handle, Offset, Origin: Integer): Integer; }

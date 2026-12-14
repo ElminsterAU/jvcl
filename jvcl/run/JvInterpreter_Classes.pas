@@ -723,15 +723,26 @@ end;
 { function Read(var Buffer; Count: Longint): Longint; }
 
 procedure TStream_Read(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
+  Count: Integer;
 begin
-  Value := TStream(Args.Obj).Read(Args.Values[0], Args.Values[1]);
+  JvInterpreterCheckVarBufferOut(Args.Values[0], Args.Values[1]);
+  SetLength(Buffer, Integer(Args.Values[1]));
+  Count := TStream(Args.Obj).Read(Pointer(Buffer)^, Length(Buffer));
+  SetLength(Buffer, Count);
+  JvInterpreterSetVarBufferArg(Args.Values[0], Buffer);
+  Value := Count;
 end;
 
 { function Write(const Buffer; Count: Longint): Longint; }
 
 procedure TStream_Write(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
 begin
-  Value := TStream(Args.Obj).Write(Args.Values[0], Args.Values[1]);
+  Buffer := JvInterpreterVarBufferArg(Args.Values[0], Args.Values[1]);
+  Value := TStream(Args.Obj).Write(Pointer(Buffer)^, Length(Buffer));
 end;
 
 { function Seek(Offset: Longint; Origin: Word): Longint; }
@@ -750,21 +761,22 @@ end;
 
 procedure TStream_ReadBuffer(var Value: Variant; Args: TJvInterpreterArgs);
 var
-  S: AnsiString;
+  Buffer: AnsiString;
 begin
-  // ahuser: Shouldn't this be the opposite of TStream_WriteBuffer ?
-  JvInterpreterCheckVarStringOut(Args.Values[0]);
-  SetLength(S, Integer(Args.Values[1]));
-  if S <> '' then
-    TStream(Args.Obj).ReadBuffer(S[1], Args.Values[1]);
-  Args.Values[0] := S;
+  JvInterpreterCheckVarBufferOut(Args.Values[0], Args.Values[1]);
+  SetLength(Buffer, Integer(Args.Values[1]));
+  TStream(Args.Obj).ReadBuffer(Pointer(Buffer)^, Length(Buffer));
+  JvInterpreterSetVarBufferArg(Args.Values[0], Buffer);
 end;
 
 { procedure WriteBuffer(const Buffer; Count: Longint); }
 
 procedure TStream_WriteBuffer(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
 begin
-  TStream(Args.Obj).WriteBuffer(Args.Values[0], Args.Values[1]);
+  Buffer := JvInterpreterVarBufferArg(Args.Values[0], Args.Values[1]);
+  TStream(Args.Obj).WriteBuffer(Pointer(Buffer)^, Length(Buffer));
 end;
 
 { function CopyFrom(Source: TStream; Count: Longint): Longint; }
@@ -915,8 +927,16 @@ end;
 { function Read(var Buffer; Count: Longint): Longint; }
 
 procedure TStringStream_Read(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
+  Count: Integer;
 begin
-  Value := TStringStream(Args.Obj).Read(Args.Values[0], Args.Values[1]);
+  JvInterpreterCheckVarBufferOut(Args.Values[0], Args.Values[1]);
+  SetLength(Buffer, Integer(Args.Values[1]));
+  Count := TStringStream(Args.Obj).Read(Pointer(Buffer)^, Length(Buffer));
+  SetLength(Buffer, Count);
+  JvInterpreterSetVarBufferArg(Args.Values[0], Buffer);
+  Value := Count;
 end;
 
 { function ReadString(Count: Longint): string; }
@@ -936,8 +956,11 @@ end;
 { function Write(const Buffer; Count: Longint): Longint; }
 
 procedure TStringStream_Write(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Buffer: AnsiString;
 begin
-  Value := TStringStream(Args.Obj).Write(Args.Values[0], Args.Values[1]);
+  Buffer := JvInterpreterVarBufferArg(Args.Values[0], Args.Values[1]);
+  Value := TStringStream(Args.Obj).Write(Pointer(Buffer)^, Length(Buffer));
 end;
 
 { procedure WriteString(const AString: string); }

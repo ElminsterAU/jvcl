@@ -1225,6 +1225,22 @@ procedure JvInterpreterCheckVarStringOut(const V: Variant);
 { check that an argument can take an integer result: an integer or an unassigned Variant; any other type is refused }
 procedure JvInterpreterCheckVarIntegerOut(const V: Variant);
 
+{ check that an argument can receive Count bytes read: a string or an unassigned Variant, or an integer when Count is at most 8;
+  any other type is refused }
+procedure JvInterpreterCheckVarBufferOut(const V: Variant; Count: Integer);
+
+{ write the bytes read into a buffer argument back to it: an integer whose width holds them has its low bytes replaced, its type
+  kept; one given more becomes an Integer for up to 4 bytes and an Int64 above; any other argument receives them as an AnsiString }
+procedure JvInterpreterSetVarBufferArg(var V: Variant; const Buffer: AnsiString);
+
+{ the Count bytes a buffer argument supplies: a string's first Count characters as an AnsiString, or an integer's low Count
+  bytes little-endian when Count is at most 8; any other type, a negative Count, or a Count the argument does not hold, is
+  refused }
+function JvInterpreterVarBufferArg(const V: Variant; Count: Integer): AnsiString;
+
+{ check that an argument can take an object result: an object or an unassigned Variant; any other type is refused }
+procedure JvInterpreterCheckVarObjectOut(const V: Variant);
+
 { properly free var variable and set it content to empty }
 procedure JvInterpreterVarFree(var V: Variant);
 
@@ -2662,6 +2678,85 @@ begin
       Exit;
   end;
   JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), 'Integer');
+end;
+
+procedure JvInterpreterCheckVarBufferOut(const V: Variant; Count: Integer);
+begin
+  case TVarData(V).VType of
+    varEmpty, varString, varUString, varOleStr:
+      Exit;
+    varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varUInt64:
+      if Count <= SizeOf(Int64) then
+        Exit;
+  end;
+  JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), IntToStr(Count) + ' bytes');
+end;
+
+function VarIntegerSize(const V: Variant): Integer;
+begin
+  case TVarData(V).VType of
+    varShortInt, varByte:
+      Result := 1;
+    varSmallint, varWord:
+      Result := 2;
+    varInteger, varLongWord:
+      Result := 4;
+    varInt64, varUInt64:
+      Result := 8;
+  else
+    Result := 0;
+  end;
+end;
+
+procedure JvInterpreterSetVarBufferArg(var V: Variant; const Buffer: AnsiString);
+var
+  X: Int64;
+begin
+  if VarIntegerSize(V) = 0 then
+    V := Buffer
+  else if Length(Buffer) <= VarIntegerSize(V) then
+    Move(Pointer(Buffer)^, TVarData(V).VInt64, Length(Buffer))
+  else
+  begin
+    X := V;
+    Move(Pointer(Buffer)^, X, Length(Buffer));
+    if Length(Buffer) <= SizeOf(Integer) then
+      V := Integer(X)
+    else
+      V := X;
+  end;
+end;
+
+function JvInterpreterVarBufferArg(const V: Variant; Count: Integer): AnsiString;
+var
+  X: Int64;
+begin
+  case TVarData(V).VType of
+    varString, varUString, varOleStr:
+      begin
+        Result := AnsiString(V);
+        if (Count >= 0) and (Count <= Length(Result)) then
+        begin
+          SetLength(Result, Count);
+          Exit;
+        end;
+      end;
+    varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varUInt64:
+      if (Count >= 0) and (Count <= SizeOf(X)) then
+      begin
+        X := V;
+        SetLength(Result, Count);
+        Move(X, Pointer(Result)^, Count);
+        Exit;
+      end;
+  end;
+  JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), IntToStr(Count) + ' bytes');
+end;
+
+procedure JvInterpreterCheckVarObjectOut(const V: Variant);
+begin
+  if (TVarData(V).VType <> varEmpty) and (TVarData(V).VType <> varObject) then
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), 'TObject');
 end;
 
 function JvInterpreterVarAsType(const V: Variant; const VarType: Integer): Variant;
