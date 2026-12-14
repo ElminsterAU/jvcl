@@ -942,7 +942,8 @@ end;
 
 procedure JvInterpreter_FmtStr(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Args.Values[0] := FormatArgs(Args, 2, Args.Values[1]);
+  JvInterpreterCheckVarStringOut(Args.Values[0]);
+  JvInterpreterSetVarStringArg(Args.Values[0], FormatArgs(Args, 2, Args.Values[1]));
 end;
 
 { function StrFmt(Buffer, Format: PChar; const Args: array of const): PChar; }
@@ -965,8 +966,9 @@ procedure JvInterpreter_FormatBuf(var Value: Variant; Args: TJvInterpreterArgs);
 var
   S: string;
 begin
+  JvInterpreterCheckVarStringOut(Args.Values[0]);
   S := CutTo(FormatArgs(Args, 4, CutTo(Args.Values[2], Args.Values[3])), Args.Values[1]);
-  Args.Values[0] := S;
+  JvInterpreterSetVarStringArg(Args.Values[0], S);
   Value := Length(S);
 end;
 
@@ -1103,6 +1105,9 @@ procedure JvInterpreter_DecodeDate(var Value: Variant; Args: TJvInterpreterArgs)
 var
   Year, Month, Day: Word;
 begin
+  JvInterpreterCheckVarIntegerOut(Args.Values[1]);
+  JvInterpreterCheckVarIntegerOut(Args.Values[2]);
+  JvInterpreterCheckVarIntegerOut(Args.Values[3]);
   DecodeDate(Args.Values[0], Year, Month, Day);
   Args.Values[1] := Year;
   Args.Values[2] := Month;
@@ -1115,6 +1120,10 @@ procedure JvInterpreter_DecodeTime(var Value: Variant; Args: TJvInterpreterArgs)
 var
   Hour, Min, Sec, MSec: Word;
 begin
+  JvInterpreterCheckVarIntegerOut(Args.Values[1]);
+  JvInterpreterCheckVarIntegerOut(Args.Values[2]);
+  JvInterpreterCheckVarIntegerOut(Args.Values[3]);
+  JvInterpreterCheckVarIntegerOut(Args.Values[4]);
   DecodeTime(Args.Values[0], Hour, Min, Sec, MSec);
   Args.Values[1] := Hour;
   Args.Values[2] := Min;
@@ -1233,7 +1242,7 @@ procedure JvInterpreter_DateTimeToString(var Value: Variant; Args: TJvInterprete
 var
   S: string;
 begin
-  S := JvInterpreterVarStringArg(Args.Values[0]);
+  JvInterpreterCheckVarStringOut(Args.Values[0]);
   DateTimeToString(S, Args.Values[1], Args.Values[2]);
   JvInterpreterSetVarStringArg(Args.Values[0], S);
 end;

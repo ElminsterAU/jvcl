@@ -496,10 +496,13 @@ end;
 
 procedure JvInterpreter_ShortCutToKey(var Value: Variant; Args: TJvInterpreterArgs);
 var
+  Key: Word;
   Shift: TShiftState;
 begin
+  JvInterpreterCheckVarIntegerOut(Args.Values[1]);
   Shift := TShiftState(TJvInterpreterShiftStateCastType(V2S(Args.Values[2])));
-  ShortCutToKey(Args.Values[0], Word(TVarData(Args.Values[1]).vSmallint), Shift);
+  ShortCutToKey(Args.Values[0], Key, Shift);
+  Args.Values[1] := Key;
   Args.Values[2] := S2V(TJvInterpreterShiftStateCastType(Shift));
 end;
 

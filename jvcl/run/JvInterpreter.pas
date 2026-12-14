@@ -1219,6 +1219,12 @@ function JvInterpreterVarStringArg(const V: Variant): string;
 { write a string back to an argument as the string type it held }
 procedure JvInterpreterSetVarStringArg(var V: Variant; const S: string);
 
+{ check that an argument can take a string result: a string or an unassigned Variant; any other type is refused }
+procedure JvInterpreterCheckVarStringOut(const V: Variant);
+
+{ check that an argument can take an integer result: an integer or an unassigned Variant; any other type is refused }
+procedure JvInterpreterCheckVarIntegerOut(const V: Variant);
+
 { properly free var variable and set it content to empty }
 procedure JvInterpreterVarFree(var V: Variant);
 
@@ -2638,6 +2644,24 @@ begin
   else
     V := S;
   end;
+end;
+
+procedure JvInterpreterCheckVarStringOut(const V: Variant);
+begin
+  case TVarData(V).VType of
+    varEmpty, varString, varUString, varOleStr:
+      Exit;
+  end;
+  JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), 'String');
+end;
+
+procedure JvInterpreterCheckVarIntegerOut(const V: Variant);
+begin
+  case TVarData(V).VType of
+    varEmpty, varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varUInt64:
+      Exit;
+  end;
+  JvInterpreterErrorN2(ieIncompatibleTypes, -1, VarTypeAsText(TVarData(V).VType), 'Integer');
 end;
 
 function JvInterpreterVarAsType(const V: Variant; const VarType: Integer): Variant;

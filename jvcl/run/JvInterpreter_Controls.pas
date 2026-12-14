@@ -1510,15 +1510,25 @@ end;
 { function CursorToIdent(Cursor: Longint; var Ident: string): Boolean; }
 
 procedure JvInterpreter_CursorToIdent(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  Value := CursorToIdent(Args.Values[0], string(TVarData(Args.Values[1]).vString));
+  JvInterpreterCheckVarStringOut(Args.Values[1]);
+  Value := CursorToIdent(Args.Values[0], S);
+  if Value then
+    JvInterpreterSetVarStringArg(Args.Values[1], S);
 end;
 
 { function IdentToCursor(const Ident: string; var Cursor: Longint): Boolean; }
 
 procedure JvInterpreter_IdentToCursor(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Cursor: Longint;
 begin
-  Value := IdentToCursor(Args.Values[0], Longint(TVarData(Args.Values[1]).vInteger));
+  JvInterpreterCheckVarIntegerOut(Args.Values[1]);
+  Value := IdentToCursor(Args.Values[0], Cursor);
+  if Value then
+    Args.Values[1] := Cursor;
 end;
 
 { function GetShortHint(const Hint: string): string; }

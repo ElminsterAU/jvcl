@@ -661,8 +661,12 @@ end;
 { function Find(const S: string; var Index: Integer): Boolean; }
 
 procedure TStringList_Find(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  Index: Integer;
 begin
-  Value := TStringList(Args.Obj).Find(Args.Values[0], TVarData(Args.Values[1]).vInteger);
+  JvInterpreterCheckVarIntegerOut(Args.Values[1]);
+  Value := TStringList(Args.Obj).Find(Args.Values[0], Index);
+  Args.Values[1] := Index;
 end;
 
 { function IndexOf(const S: string): Integer; }
@@ -749,6 +753,7 @@ var
   S: AnsiString;
 begin
   // ahuser: Shouldn't this be the opposite of TStream_WriteBuffer ?
+  JvInterpreterCheckVarStringOut(Args.Values[0]);
   SetLength(S, Integer(Args.Values[1]));
   if S <> '' then
     TStream(Args.Obj).ReadBuffer(S[1], Args.Values[1]);

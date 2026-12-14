@@ -777,9 +777,13 @@ end;
 { function InputQuery(const ACaption, APrompt: string; var Value: string): Boolean; }
 
 procedure JvInterpreter_InputQuery(var Value: Variant; Args: TJvInterpreterArgs);
-
+var
+  S: string;
 begin
-  Value := InputQuery(Args.Values[0], Args.Values[1], string(TVarData(Args.Values[2]).vString));
+  S := JvInterpreterVarStringArg(Args.Values[2]);
+  Value := InputQuery(Args.Values[0], Args.Values[1], S);
+  if Value then
+    JvInterpreterSetVarStringArg(Args.Values[2], S);
 end;
 
 procedure RegisterJvInterpreterAdapter(JvInterpreterAdapter: TJvInterpreterAdapter);
