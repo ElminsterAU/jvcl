@@ -1674,6 +1674,15 @@ begin
   end;
 end;
 
+function JvInterpreterSameReference(const A, B: Variant): Boolean;
+begin
+  if (TVarData(A).VType <> varSet) and ((TVarData(B).VType = varObject) or (TVarData(B).VType = varClass) or
+    (TVarData(B).VType = varPointer)) then
+    Result := TVarData(A).VPointer = TVarData(B).VPointer
+  else
+    Result := TVarData(A).VInteger = TVarData(B).VInteger;
+end;
+
 function RFD(const Identifier: string; Offset: Integer; Typ: Word): TJvInterpreterRecField;
 begin
   Result.Identifier := Identifier;
@@ -6264,7 +6273,7 @@ var
             Tmp := PopExp;
             if (TVarData(Tmp).VType = varObject) or (TVarData(Tmp).VType = varClass) or
               (TVarData(Tmp).VType = varSet) or (TVarData(Tmp).VType = varPointer) then
-              Result := TVarData(Tmp).VInteger = TVarData(Expression(TTyp)).VInteger
+              Result := JvInterpreterSameReference(Tmp, Expression(TTyp))
             else
               Result := Tmp = Expression(TTyp)
           end
@@ -6277,8 +6286,7 @@ var
             Tmp := PopExp;
             if (TVarData(Tmp).VType = varObject) or (TVarData(Tmp).VType = varClass) or
               (TVarData(Tmp).VType = varSet) or (TVarData(Tmp).VType = varPointer) then
-              Result := TVarData(Tmp).VInteger <>
-                TVarData(Expression(TTyp)).VInteger
+              Result := not JvInterpreterSameReference(Tmp, Expression(TTyp))
             else
             if TVarData(Tmp).VType = varUnknown then
               Result := TVarData(Tmp).VUnknown <> TVarData(Expression(TTyp)).VUnknown
