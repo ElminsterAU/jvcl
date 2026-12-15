@@ -534,7 +534,7 @@ begin
   begin
     if VarArrayDimCount(Args.Values[0]) > 1 then
       raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
-    Value := VarArrayLowBound(Args.Values[0], 1);
+    Value := VarArrayHighBound(Args.Values[0], 1);
   end
   else
     Value := JvInterpreterArrayHigh(Args.Values[0]);

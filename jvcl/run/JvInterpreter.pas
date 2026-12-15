@@ -2377,13 +2377,20 @@ end;
 
 { For dynamic array support }
 
+function JvInterpreterArrayRecOf(const AArray: Variant): PJvInterpreterArrayRec;
+begin
+  if TVarData(AArray).VType <> varArray then
+    JvInterpreterError(ieArrayRequired, -1);
+  Result := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+end;
+
 procedure JvInterpreterArraySetLength(AArray: Variant; ASize: Integer);
 var
   I: Integer;
   OldSize: Integer;
   ArrayRec: PJvInterpreterArrayRec;
 begin
-  ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+  ArrayRec := JvInterpreterArrayRecOf(AArray);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryDynamicArraysSupportIsMadeForO);
   if ASize < 0 then
@@ -2426,7 +2433,7 @@ function JvInterpreterArrayLength(const AArray: Variant): Integer;
 var
   ArrayRec: PJvInterpreterArrayRec;
 begin
-  ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+  ArrayRec := JvInterpreterArrayRecOf(AArray);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   Result := ArrayRec^.Size;
@@ -2436,7 +2443,7 @@ function JvInterpreterArrayLow(const AArray: Variant): Integer;
 var
   ArrayRec: PJvInterpreterArrayRec;
 begin
-  ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+  ArrayRec := JvInterpreterArrayRecOf(AArray);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   Result := ArrayRec^.BeginPos[0];
@@ -2446,7 +2453,7 @@ function JvInterpreterArrayHigh(const AArray: Variant): Integer;
 var
   ArrayRec: PJvInterpreterArrayRec;
 begin
-  ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+  ArrayRec := JvInterpreterArrayRecOf(AArray);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   Result := ArrayRec^.EndPos[0];
@@ -2456,7 +2463,7 @@ procedure JvInterpreterArrayElementDelete(AArray: Variant; AElement: Integer);
 var
   ArrayRec: PJvInterpreterArrayRec;
 begin
-  ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+  ArrayRec := JvInterpreterArrayRecOf(AArray);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   if (AElement < ArrayRec^.BeginPos[0]) or (AElement > ArrayRec^.EndPos[0]) then
@@ -2484,7 +2491,7 @@ var
   Element: TJvInterpreterArrayValues;
   Slot: PAnsiChar;
 begin
-  ArrayRec := PJvInterpreterArrayRec(TVarData(AArray).VPointer);
+  ArrayRec := JvInterpreterArrayRecOf(AArray);
   if ArrayRec^.Dimension > 1 then
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   if (AElement < ArrayRec^.BeginPos[0]) or (AElement > ArrayRec^.EndPos[0]) then
