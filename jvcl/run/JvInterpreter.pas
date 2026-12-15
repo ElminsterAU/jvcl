@@ -370,6 +370,8 @@ type
     procedure Clear; override;
     procedure AddVar(const UnitName, Identifier, Typ: string; VTyp: Word;
       const Value: Variant; DataType: IJvInterpreterDataType);
+    procedure InsertVar(const UnitName, Identifier, Typ: string; VTyp: Word;
+      const Value: Variant; DataType: IJvInterpreterDataType);
     function FindVar(const UnitName, Identifier: string): TJvInterpreterVar;
     procedure DeleteVar(const UnitName, Identifier: string);
     function GetValue(const Identifier: string; var Value: Variant; Args: TJvInterpreterArgs): Boolean;
@@ -972,7 +974,9 @@ type
     procedure InterpretStatement;
     procedure SkipStatement;
     procedure SkipToEnd;
+    procedure SkipRestOfBlock;
     procedure SkipToUntil;
+    function JumpPending: Boolean;
     procedure SkipIdentifier;
     procedure FindToken(ATTyp: TTokenKind);
     procedure InterpretVar(AddVarFunc: TJvInterpreterAddVarFunc);
@@ -1585,6 +1589,9 @@ begin
     FErrName1 := (E as EJvInterpreterError).ErrName1;
     FErrName2 := (E as EJvInterpreterError).ErrName2;
     FErrMessage := (E as EJvInterpreterError).ErrMessage;
+    FExceptionPos := (E as EJvInterpreterError).FExceptionPos;
+    FErrLine := (E as EJvInterpreterError).FErrLine;
+    FErrUnitName := (E as EJvInterpreterError).FErrUnitName;
   end;
 end;
 
@@ -2996,11 +3003,17 @@ end;
 
 procedure TJvInterpreterVarList.AddVar(const UnitName, Identifier, Typ: string; VTyp: Word;
   const Value: Variant; DataType: IJvInterpreterDataType);
-var
-  VarRec: TJvInterpreterVar;
 begin
   if FindVar(UnitName, Identifier) <> nil then
     JvInterpreterErrorN(ieIdentifierRedeclared, -1, Identifier);
+  InsertVar(UnitName, Identifier, Typ, VTyp, Value, DataType);
+end;
+
+procedure TJvInterpreterVarList.InsertVar(const UnitName, Identifier, Typ: string; VTyp: Word;
+  const Value: Variant; DataType: IJvInterpreterDataType);
+var
+  VarRec: TJvInterpreterVar;
+begin
   VarRec := TJvInterpreterVar.Create;
   VarRec.Identifier := Identifier;
   VarRec.UnitName := UnitName;
@@ -6924,9 +6937,9 @@ end;
 
 procedure TJvInterpreterFunction.PushState;
 begin
-  Inc(FStateStackPtr);
-  if FStateStackPtr > High(FStateStack) then
+  if FStateStackPtr >= High(FStateStack) then
     JvInterpreterError(ieInternal, -1);
+  Inc(FStateStackPtr);
   FStateStack[FStateStackPtr].Token := FToken;
   FStateStack[FStateStackPtr].TTyp := FTTyp;
   FStateStack[FStateStackPtr].PrevTTyp := FPrevTTyp;
@@ -7230,10 +7243,8 @@ begin
       ErrorExpected('''' + kwEND + '''');
     ttIdentifier:
       SkipIdentifier;
-    ttSemicolon:
-      NextToken;
-    ttEnd:
-      NextToken;
+    ttSemicolon, ttEnd:
+      ;
     ttIf:
       begin
         FindToken(ttThen);
@@ -7321,6 +7332,25 @@ begin
   end;
 end;
 
+{ in: current position set to the token after a statement of the block }
+{ out: current position set to token after the block's end }
+
+procedure TJvInterpreterFunction.SkipRestOfBlock;
+begin
+  if TTyp = ttEnd then
+    NextToken
+  else
+    SkipToEnd;
+end;
+
+{ Exit, Break or Continue was executed and what it leaves is still to be found:
+  the current position is anywhere in the statement that executed it }
+
+function TJvInterpreterFunction.JumpPending: Boolean;
+begin
+  Result := FBreak or FContinue or FExit;
+end;
+
 { out: current position set to token after end }
 
 procedure TJvInterpreterFunction.SkipToUntil;
@@ -7355,7 +7385,7 @@ begin
       ttEmpty:
         ErrorExpected('''' + kwEND + '''');
 
-      ttIdentifier..ttBoolean, ttLB, ttRB, ttCol, ttPoint, ttLS, ttRS,
+      ttIdentifier..ttBoolean, ttLB, ttRB, ttCol, ttPoint, ttDoublePoint, ttLS, ttRS, ttIn,
       ttNot..ttXor, // [peter schraut: replaced ttEquLess with ttXor on 2005/08/14]
       ttDoubleQuote, ttTrue, ttFalse:
         NextToken;
@@ -7655,6 +7685,7 @@ begin
     while True do
     begin
       NextToken;
+      FContinue := False;
       Condition := Expression1;
       if TVarData(Condition).VType <> varBoolean then
         JvInterpreterError(ieBooleanRequired, WhilePos);
@@ -7689,43 +7720,43 @@ var
   Condition: Variant;
 begin
   RepeatCurPos := CurPos;
-  while True do
-  begin
+  repeat
+    CurPos := RepeatCurPos;
     NextToken;
-    case TTyp of
-      ttElse, ttDo:
-        ErrorExpected(LoadStr2(irStatement));
-      ttSemicolon:
-        DoOnStatement;
-      ttIdentifier, ttBegin, ttIf, ttWhile, ttFor, ttRepeat,
-        ttBreak, ttContinue, ttTry, ttRaise, ttExit, ttCase:
-        begin
-          FContinue := False;
-          FBreak := False;
+    FContinue := False;
+    FBreak := False;
+    while (TTyp <> ttUntil) and not JumpPending do
+      case TTyp of
+        ttElse, ttDo:
+          ErrorExpected(LoadStr2(irStatement));
+        ttSemicolon:
+          begin
+            DoOnStatement;
+            NextToken;
+          end;
+        ttIdentifier, ttBegin, ttIf, ttWhile, ttFor, ttRepeat,
+          ttBreak, ttContinue, ttTry, ttRaise, ttExit, ttCase:
           InterpretStatement;
-          if FBreak or FExit then
-            Break;
-        end;
-      ttUntil:
-        begin
-          NextToken;
-          Condition := Expression1;
-          if TVarData(Condition).VType <> varBoolean then
-            JvInterpreterError(ieBooleanRequired, CurPos);
-          if TVarData(Condition).VBoolean then
-            Break
-          else
-            CurPos := RepeatCurPos;
-        end;
+      else
+        ErrorExpected('''' + kwUNTIL + '''');
+      end;
+    if JumpPending then
+    begin
+      CurPos := RepeatCurPos;
+      SkipToUntil;
+    end
     else
-      ErrorExpected('''' + kwUNTIL + '''');
+      NextToken;
+    if FBreak or FExit then
+    begin
+      SkipIdentifier;
+      Break;
     end;
-  end;
-  if FBreak or FExit then
-  begin
-    SkipToUntil;
-    SkipIdentifier;
-  end;
+    FContinue := False;
+    Condition := Expression1;
+    if TVarData(Condition).VType <> varBoolean then
+      JvInterpreterError(ieBooleanRequired, CurPos);
+  until TVarData(Condition).VBoolean;
   FContinue := False;
   FBreak := False;
 end;
@@ -7835,11 +7866,13 @@ begin
   Selector := Expression2(varInteger);
   if TTyp <> ttOf then
     ErrorExpected('''' + kwOF + '''');
+  NextToken;
   while True do
   begin
-    NextToken;
     case TTyp of
-      ttIdentifier, ttInteger:
+      ttSemicolon:
+        NextToken;
+      ttIdentifier, ttInteger, ttMinus:
         begin
           ExpressionArray := nil;
           SetLength(ExpressionArray, 1);
@@ -7874,7 +7907,7 @@ begin
           begin
             ExpressionArray := nil;
             InterpretStatement;
-            SkipToEnd;
+            SkipRestOfBlock;
             Break;
           end
           else
@@ -7882,9 +7915,7 @@ begin
         end;
       ttElse:
         begin
-          NextToken;
-          InterpretStatement;
-          SkipToEnd;
+          InterpretBegin;
           Break;
         end;
       ttEnd:
@@ -7966,21 +7997,28 @@ end;
 
 procedure TJvInterpreterFunction.InterpretTry;
 var
-  ReRaiseException: Boolean;
+  ReRaiseException, Unexpected: Boolean;
 
   procedure FindFinallyExcept;
+  var
+    Depth: Integer;
   begin
-    while True do
+    if FBacked then
+      NextToken;
+    Depth := 0;
+    while (Depth > 0) or not (TTyp in [ttFinally, ttExcept]) do
     begin
       case TTyp of
         ttEmpty:
           ErrorExpected('''' + kwEND + '''');
-        ttSemicolon:
-          ;
-        ttFinally, ttExcept:
-          Exit;
-      else
-        SkipStatement;
+        ttTry:
+          Inc(Depth);
+        ttBegin, ttCase:
+          if Depth > 0 then
+            Inc(Depth);
+        ttEnd:
+          if Depth > 0 then
+            Dec(Depth);
       end;
       NextToken;
     end;
@@ -7994,6 +8032,7 @@ var
 
     function On1: Boolean;
     begin
+      ExceptionVarName := '';
       NextToken;
       if TTyp <> ttIdentifier then
         ErrorExpected(LoadStr2(irIdentifier));
@@ -8021,7 +8060,7 @@ var
        { do this 'on' section }
       begin
         NextToken;
-        PFunctionContext(FFunctionContext).LocalVars.AddVar('', ExceptionVarName,
+        PFunctionContext(FFunctionContext).LocalVars.InsertVar('', ExceptionVarName,
           ExceptionClassName, varObject, O2V(E),
           TJvInterpreterSimpleDataType.Create(varObject));
         try
@@ -8029,7 +8068,7 @@ var
         finally
           PFunctionContext(FFunctionContext).LocalVars.DeleteVar('', ExceptionVarName);
         end;
-        SkipToEnd;
+        SkipRestOfBlock;
       end
       else
       begin
@@ -8044,17 +8083,11 @@ var
     NextToken;
     if TTyp = ttOn then
     begin
-      if On1 then
-      begin
-        ReRaiseException := False;
-        Exit;
-      end;
       while True do
       begin
-        NextToken;
         case TTyp of
-          ttEmpty:
-            ErrorExpected('''' + kwEND + '''');
+          ttSemicolon:
+            NextToken;
           ttOn:
             if On1 then
             begin
@@ -8068,13 +8101,7 @@ var
             end;
           ttElse:
             begin
-              NextToken;
-              InterpretStatement;
-              NextToken;
-              if TTyp = ttSemicolon then
-                NextToken;
-              if TTyp <> ttEnd then
-                ErrorExpected('''' + kwEND + '''');
+              InterpretBegin;
               Exit;
             end;
         else
@@ -8089,99 +8116,106 @@ var
     end;
   end;
 
+  procedure InterpretSection(E: Exception);
+  begin
+    if TTyp = ttFinally then
+      { do statements up to 'end' }
+    begin
+      InterpretBegin;
+      if E <> nil then
+        ReRaiseException := True;
+    end
+    else
+    if E = nil then
+      { skip except section }
+      SkipToEnd
+    else
+      { except section }
+      try
+        InterpretExcept(E);
+      except
+        on E1: EJvInterpreterError do
+          if E1.ErrCode = ieRaise then
+            ReRaiseException := True
+          else
+            raise;
+      end;
+  end;
+
   procedure DoFinallyExcept(E: Exception);
   var
-    OldExit: Boolean;
+    OldExit, OldBreak, OldContinue: Boolean;
+    OldError: EJvInterpreterError;
   begin
     OldExit := FExit;
-    try
-      FExit := False;
-      case TTyp of
-        ttFinally:
-          { do statements up to 'end' }
-          begin
-            InterpretBegin;
-            if E <> nil then
-              ReRaiseException := True;
-          end;
-        ttExcept:
-          begin
-            if E = nil then
-              { skip except section }
-              SkipToEnd
-            else
-            { except section }
-            begin
-              try
-                InterpretExcept(E);
-                FLastError.Clear;
-              except
-                on E1: EJvInterpreterError do
-                begin
-                  if E1.ErrCode = ieRaise then
-                    ReRaiseException := True;
-                end
-                else
-                  raise;
-              end;
-            end;
-          end;
+    OldBreak := FBreak;
+    OldContinue := FContinue;
+    FExit := False;
+    FBreak := False;
+    FContinue := False;
+    if E = nil then
+      InterpretSection(nil)
+    else
+    begin
+      { the last error is E's again if E leaves this try, a new one's if one does }
+      OldError := EJvInterpreterError.Create(-1, -1, '', '');
+      try
+        OldError.Assign(FLastError);
+        FLastError.Clear;
+        InterpretSection(E);
+        if ReRaiseException then
+          FLastError.Assign(OldError);
+      finally
+        OldError.Free;
       end;
-    finally
-      FExit := FExit or OldExit;
     end;
+    FExit := FExit or OldExit;
+    FBreak := FBreak or OldBreak;
+    FContinue := FContinue or OldContinue;
   end;
 
 begin
+  Unexpected := False;
   NextToken;
-  while True do
+  while not (TTyp in [ttFinally, ttExcept]) do
   begin
-    case TTyp of
-      ttFinally:
-        begin
-          DoFinallyExcept(nil);
-          Exit;
-        end;
-      ttExcept:
-        begin
-          DoFinallyExcept(nil);
-          Exit;
-        end;
-      ttSemicolon:
-        begin
-          DoOnStatement;
-          NextToken;
-        end;
-      ttIdentifier, ttBegin, ttIf, ttWhile, ttFor, ttRepeat,
-        ttBreak, ttContinue, ttTry, ttRaise, ttExit, ttCase:
-        begin
-          try
-            InterpretStatement;
-            if FBreak or FContinue or FExit then
-            begin
-              FindFinallyExcept;
-              DoFinallyExcept(nil);
-              Exit;
-            end;
-          except
-            on E: Exception do
-            begin
-              FindFinallyExcept;
-
-              ReRaiseException := False;
-              DoFinallyExcept(E);
-
-              if ReRaiseException then
-                raise
-              else
-                Exit;
-            end;
+    try
+      case TTyp of
+        ttSemicolon:
+          begin
+            DoOnStatement;
+            NextToken;
           end;
+        ttIdentifier, ttBegin, ttIf, ttWhile, ttFor, ttRepeat,
+          ttBreak, ttContinue, ttTry, ttRaise, ttExit, ttCase:
+          InterpretStatement;
+      else
+        Unexpected := True;
+        ErrorExpected('''' + kwFINALLY + '''');
+      end;
+    except
+      on E: Exception do
+      begin
+        if Unexpected then
+        begin
+          SkipRestOfBlock;
+          raise;
         end;
-    else
-      ErrorExpected('''' + kwFINALLY + '''');
+        FindFinallyExcept;
+
+        ReRaiseException := False;
+        DoFinallyExcept(E);
+
+        if ReRaiseException then
+          raise
+        else
+          Exit;
+      end;
     end;
+    if JumpPending then
+      FindFinallyExcept;
   end;
+  DoFinallyExcept(nil);
 end;
 
 procedure TJvInterpreterFunction.InterpretRaise;
@@ -8190,7 +8224,7 @@ var
 begin
   NextToken;
   case TTyp of
-    ttEmpty, ttSemicolon, ttEnd, ttBegin, ttElse, ttFinally, ttExcept:
+    ttEmpty, ttSemicolon, ttEnd, ttBegin, ttElse, ttUntil, ttFinally, ttExcept:
       { re-raising exception }
       raise EJvInterpreterError.Create(ieRaise, PosBeg, '', '');
     ttIdentifier:
