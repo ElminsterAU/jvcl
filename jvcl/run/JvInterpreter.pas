@@ -8256,9 +8256,9 @@ begin
         TempEnd := StrToInt(FTokenStr);
         try
           ArrayEnd[Dimension] := TempEnd;
-        except
           if Minus2 then
             ArrayEnd[Dimension] := ArrayEnd[Dimension] * (-1);
+        except
           ErrorExpected(LoadStr2(irIntegerValue));
         end;
 
