@@ -1438,12 +1438,39 @@ end;
 
 //=== { TJvSimpleVariantType } ===============================================
 
+function JvInterpreterVarTypeName(AVarType: TVarType): string;
+begin
+  if AVarType = varObject then
+    Result := 'Object'
+  else
+  if AVarType = varClass then
+    Result := 'Class'
+  else
+  if AVarType = varPointer then
+    Result := 'Pointer'
+  else
+  if AVarType = varSet then
+    Result := 'Set'
+  else
+    Result := VarTypeAsText(AVarType);
+end;
+
 procedure TJvSimpleVariantType.CastTo(var Dest: TVarData;
   const Source: TVarData; const AVarType: TVarType);
+var
+  ToReference, Convertible: Boolean;
 begin
-  //support only inherited classes
+  ToReference := (AVarType = varObject) or (AVarType = varClass) or (AVarType = varPointer);
+  if ToReference then
+    Convertible := (Source.VType = varPointer) or ((AVarType = varPointer) and (Source.VType <> varSet))
+  else
+    Convertible := ((AVarType <> varString) and (AVarType <> varUString) and (AVarType <> varOleStr)) or
+      ((Source.VType <> varSet) and (Source.VPointer = nil));
+  if not Convertible then
+    JvInterpreterErrorN2(ieIncompatibleTypes, -1, JvInterpreterVarTypeName(AVarType), JvInterpreterVarTypeName(Source.VType));
+  if ToReference then
+    Dest.VType := AVarType;
   Dest.VPointer := Source.VPointer;
-  //inherited;
 end;
 
 procedure TJvSimpleVariantType.Clear(var V: TVarData);
