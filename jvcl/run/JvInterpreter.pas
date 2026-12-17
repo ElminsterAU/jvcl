@@ -583,6 +583,7 @@ type
     PrevFunContext: PFunctionContext;
     LocalVars: TJvInterpreterVarList;
     Fun: TJvInterpreterSrcFunction;
+    FunctionDesc: TJvInterpreterFunctionDesc;
   end;
 
   { TJvInterpreterAdapter - route JvInterpreter calls to Delphi functions }
@@ -994,6 +995,7 @@ type
     procedure InterpretCase;
     procedure InterpretTry;
     procedure InterpretRaise;
+    procedure InterpretExit;
     function ParseDataType: IJvInterpreterDataType;
     function NewEvent(const UnitName, FunctionName, EventType: string;
       Instance: TObject; const APropName: string): TSimpleEvent;
@@ -7185,6 +7187,7 @@ var
     FillChar(FC^, SizeOf(FC^), 0);
     New(VarNames);
     PFunctionContext(FC).PrevFunContext := FFunctionContext;
+    PFunctionContext(FC).FunctionDesc := FunctionDesc;
     FFunctionContext := FC;
     PFunctionContext(FFunctionContext).LocalVars := TJvInterpreterVarList.Create;
     FFunctionStack.Add(FFunctionContext);
@@ -7437,12 +7440,57 @@ begin
     ttRaise:
       InterpretRaise;
     ttExit:
-      FExit := True;
+      InterpretExit;
     ttCase:
       InterpretCase;
   else
     ErrorExpected(''';''');
   end;
+end;
+
+procedure TJvInterpreterFunction.InterpretExit;
+var
+  MyArgs: TJvInterpreterArgs;
+  HasValue: Boolean;
+begin
+  NextToken;
+  if TTyp = ttLB then
+  begin
+    NextToken;
+    HasValue := TTyp <> ttRB;
+    if HasValue then
+    begin
+      if (FFunctionContext = nil) or ((PFunctionContext(FFunctionContext).FunctionDesc <> nil) and
+        (PFunctionContext(FFunctionContext).FunctionDesc.ResTyp = varEmpty)) then
+        ErrorExpected(''')''');
+      JvInterpreterVarRelease(FVResult);
+      MyArgs := FCurrArgs;
+      FCurrArgs := TJvInterpreterArgs.Create;
+      try
+        FCurrArgs.Assignment := True;
+        JvInterpreterVarCopy(FVResult, Expression1);
+      finally
+        FCurrArgs.Free;
+        FCurrArgs := MyArgs;
+      end;
+      if TTyp <> ttRB then
+        ErrorExpected(''')''');
+    end;
+    NextToken;
+    if not (TTyp in [ttSemicolon, ttEnd, ttElse, ttUntil, ttFinally, ttExcept]) then
+      ErrorExpected(''';''');
+    if HasValue then
+    begin
+      MyArgs := TJvInterpreterArgs.Create;
+      try
+        if not SetValue('Result', FVResult, MyArgs) then
+          JvInterpreterErrorN(ieUnknownIdentifier, PosBeg, 'Result');
+      finally
+        MyArgs.Free;
+      end;
+    end;
+  end;
+  FExit := True;
 end;
 
 { exit: current position set to next token }
@@ -7504,7 +7552,11 @@ begin
         SkipIdentifier;
       end;
     ttExit:
-      NextToken;
+      begin
+        NextToken;
+        if TTyp = ttLB then
+          SkipIdentifier;
+      end;
     ttCase:
       begin
         SkipToEnd;
@@ -7857,7 +7909,7 @@ begin
   begin
     InterpretStatement;
     // NextToken; {!!!????}
-    if TTyp = ttElse then
+    if (TTyp = ttElse) and not JumpPending then
     begin
       NextToken;
       SkipStatement;
