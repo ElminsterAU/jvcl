@@ -149,7 +149,7 @@ const
   ttIntDiv = 24; { div }
   ttMod = 25; { mod }
 
-  { priority 5 }
+  { priority 6 }
   ttAnd = 26; { and }
 
   { priority 4 }
@@ -163,7 +163,7 @@ const
   ttLess = 32; { < }
   ttNotEqu = 33; { <> }
 
-  { priority 2 }
+  { priority 3 }
   ttEquGreater = 34; { >= }
   ttEquLess = 35; { <= }
 
@@ -171,7 +171,7 @@ const
   ttShl = 36; { shl } // [peter schraut: added on 2005/08/14]
   ttShr = 37; { shr } // [peter schraut: added on 2005/08/14]
 
-  { priority 3 }
+  { priority 4 }
   ttXor = 38; { xor } // [peter schraut: added on 2005/08/14]
 
   { priority 1 - lowest }
@@ -182,7 +182,7 @@ const
   priorDiv = 6;
   priorIntDiv = 6;
   priorMod = 6;
-  priorAnd = 5;
+  priorAnd = 6;
   priorPlus = 4;
   priorMinus = 4;
   priorOr = 4;
@@ -190,11 +190,11 @@ const
   priorGreater = 3;
   priorLess = 3;
   priorNotEqu = 3;
-  priorEquGreater = 2;
-  priorEquLess = 2;
+  priorEquGreater = 3;
+  priorEquLess = 3;
   priorShl = 6; // [peter schraut: added on 2005/08/14]
   priorShr = 6; // [peter schraut: added on 2005/08/14]
-  priorXor = 3; // [peter schraut: added on 2005/08/14]
+  priorXor = 4; // [peter schraut: added on 2005/08/14]
 
   ttFirstExpression = 10; { tokens for expression }
   ttLastExpression = 59; {                       }
