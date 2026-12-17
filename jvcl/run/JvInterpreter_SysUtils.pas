@@ -2138,7 +2138,7 @@ begin
       {$WARN SYMBOL_DEPRECATED OFF}
       RFD('Time', NativeInt(@SR.Time)-NativeInt(@SR), varInteger),
       {$WARN SYMBOL_DEPRECATED DEFAULT}
-      RFD('Size', NativeInt(@SR.Size)-NativeInt(@SR), varInteger),     // Supports only integer size
+      RFD('Size', NativeInt(@SR.Size)-NativeInt(@SR), varInt64),
       RFD('Attr', NativeInt(@SR.Attr)-NativeInt(@SR), varInteger),
       RFD('Name', NativeInt(@SR.Name)-NativeInt(@SR), varString),
       RFD('ExcludeAttr', NativeInt(@SR.ExcludeAttr)-NativeInt(@SR), varInteger),

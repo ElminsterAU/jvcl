@@ -358,8 +358,10 @@ type
     Typ: string;
     VTyp: Word;
     Value: Variant;
+    LastStore: Int64; { its last assignment, counted over all variables; 0: never assigned }
   public
     destructor Destroy; override;
+    procedure Store(const AValue: Variant);
   end;
 
   { variables list }
@@ -903,6 +905,7 @@ type
     procedure Parse;
     function Expression1: Variant;
     function Expression2(const ExpType: Word): Variant;
+    function OrdinalExpression(var AKind: TVarType; AHigh: Int64): Int64;
     function IntegerConstant: Integer;
     function GetConstantValue(const Identifier: string; var Value: Variant): Boolean; virtual;
     function SetExpression1: Variant;
@@ -966,6 +969,7 @@ type
     FStateStackPtr: TStackPtr;
     FEventList: TList;
     function GetLocalVars: TJvInterpreterVarList;
+    function FindVariable(const Identifier: string): TJvInterpreterVar;
     function GetFunStackCount: Integer;
     function GetDebugPointerToGlobalVars: TJvInterpreterVarList;
     function GetDebugPointerToFunStack: Pointer;
@@ -1612,8 +1616,11 @@ begin
   FErrUnitName := '';
 end;
 
+procedure RefuseRecordOrArrayAs(const V: Variant; const ATarget: string); forward;
+
 function V2O(const V: Variant): TObject;
 begin
+  RefuseRecordOrArrayAs(V, 'Object');
   Result := TVarData(V).VPointer;
 end;
 
@@ -1625,6 +1632,7 @@ end;
 
 function V2C(const V: Variant): TClass;
 begin
+  RefuseRecordOrArrayAs(V, 'Class');
   Result := TVarData(V).VPointer;
 end;
 
@@ -1636,6 +1644,7 @@ end;
 
 function V2P(const V: Variant): Pointer;
 begin
+  RefuseRecordOrArrayAs(V, 'Pointer');
   Result := TVarData(V).VPointer;
 end;
 
@@ -1722,13 +1731,68 @@ begin
   end;
 end;
 
-function JvInterpreterSameReference(const A, B: Variant): Boolean;
+type
+  TReferenceKind = (rkValue, rkNone, rkInterface, rkDispatch, rkPointer, rkSet);
+
+function ReferenceKind(const V: Variant): TReferenceKind;
+var
+  VType: TVarType;
 begin
-  if (TVarData(A).VType <> varSet) and ((TVarData(B).VType = varObject) or (TVarData(B).VType = varClass) or
-    (TVarData(B).VType = varPointer)) then
-    Result := TVarData(A).VPointer = TVarData(B).VPointer
+  VType := TVarData(V).VType;
+  if VType = varEmpty then
+    Result := rkNone
   else
-    Result := TVarData(A).VInteger = TVarData(B).VInteger;
+  if VType = varUnknown then
+    Result := rkInterface
+  else
+  if VType = varDispatch then
+    Result := rkDispatch
+  else
+  if (VType = varObject) or (VType = varClass) or (VType = varPointer) then
+    Result := rkPointer
+  else
+  if VType = varSet then
+    Result := rkSet
+  else
+    Result := rkValue;
+end;
+
+{ A = B, or A <> B where AEqual is False. Objects, classes, pointers and interfaces are references, and a value
+  never assigned is nil beside one; two interfaces are the same when they are one object's }
+
+function JvInterpreterCompare(const A, B: Variant; AEqual: Boolean): Boolean;
+var
+  KindA, KindB: TReferenceKind;
+
+  function PointerOf(const V: Variant; AKind: TReferenceKind): Pointer;
+  begin
+    if AKind = rkNone then
+      Result := nil
+    else
+      Result := TVarData(V).VPointer;
+  end;
+
+begin
+  KindA := ReferenceKind(A);
+  KindB := ReferenceKind(B);
+  if (KindA = rkInterface) and (KindB = rkInterface) and (TVarData(A).VUnknown <> nil) and (TVarData(B).VUnknown <> nil) then
+    Result := ((IInterface(TVarData(A).VUnknown) as IInterface) = (IInterface(TVarData(B).VUnknown) as IInterface)) = AEqual
+  else
+  if ((KindA = rkPointer) and (KindB in [rkNone, rkInterface, rkDispatch, rkPointer])) or
+    ((KindB = rkPointer) and (KindA in [rkNone, rkInterface, rkDispatch])) or
+    ((KindA = rkInterface) and (KindB in [rkNone, rkInterface])) or ((KindA = rkNone) and (KindB = rkInterface)) then
+    Result := (PointerOf(A, KindA) = PointerOf(B, KindB)) = AEqual
+  else
+  if KindA in [rkPointer, rkSet] then
+    Result := (TVarData(A).VInteger = TVarData(B).VInteger) = AEqual
+  else
+  if AEqual then
+    Result := A = B
+  else
+  if KindA = rkInterface then
+    Result := TVarData(A).VUnknown <> TVarData(B).VUnknown
+  else
+    Result := A <> B;
 end;
 
 function RFD(const Identifier: string; Offset: Integer; Typ: Word): TJvInterpreterRecField;
@@ -1752,6 +1816,8 @@ begin
   case ATyp of
     varInteger:
       Result := SizeOf(Integer);
+    varInt64:
+      Result := SizeOf(Int64);
     varDouble:
       Result := SizeOf(Double);
     varByte:
@@ -2933,6 +2999,8 @@ begin
         Result := 0.0;
       varVariant:
         Result := Null;
+      varEmpty:
+        Result := V;
     else
       Result := VarAsType(V, VarType);
     end;
@@ -3090,6 +3158,33 @@ begin
   inherited Destroy;
 end;
 
+var
+  StoreCount: Int64;
+
+procedure TJvInterpreterVar.Store(const AValue: Variant);
+begin
+  { If 0, then it's probably an object }
+  { If a Variant, then we don't care about typecasting }
+  { We only want to typecast if the types are not the same, for speed }
+  if (VTyp <> 0) and
+    (VTyp <> varVariant) and
+    (TVarData(AValue).VType <> VTyp) then
+  begin
+    { Is it a passed-by-reference variable? }
+    if VTyp and varByRef > 0 then
+    begin
+      JvInterpreterVarAssignment(Value, JvInterpreterVarAsType(AValue, VTyp and not varByRef));
+      VTyp := VTyp or varByRef;
+    end
+    else
+      JvInterpreterVarAssignment(Value, JvInterpreterVarAsType(AValue, VTyp))
+  end
+  else
+    JvInterpreterVarAssignment(Value, AValue);
+  Inc(StoreCount);
+  LastStore := StoreCount;
+end;
+
 //=== { TJvInterpreterVarList } ==============================================
 
 destructor TJvInterpreterVarList.Destroy;
@@ -3202,24 +3297,7 @@ begin
   V := FindVar('', Identifier);
   Result := (V <> nil) and (Args.Obj = nil);
   if Result then
-    { If 0, then it's probably an object }
-    { If a Variant, then we don't care about typecasting }
-    { We only want to typecast if the types are not the same, for speed }
-    if (V.VTyp <> 0) and
-      (V.VTyp <> varVariant) and
-      (TVarData(Value).VType <> V.VTyp) then
-    begin
-      { Is it a passed-by-reference variable? }
-      if V.VTyp and varByRef > 0 then
-      begin
-        JvInterpreterVarAssignment(V.Value, JvInterpreterVarAsType(Value, V.VTyp and not varByRef));
-        V.VTyp := V.VTyp or varByRef;
-      end
-      else
-        JvInterpreterVarAssignment(V.Value, JvInterpreterVarAsType(Value, V.VTyp))
-    end
-    else
-      JvInterpreterVarAssignment(V.Value, Value);
+    V.Store(Value);
 end;
 
 procedure TJvInterpreterVarList.Assign(source: TJvInterpreterVarList);
@@ -4746,6 +4824,8 @@ var
               Value := Smallint(PWord(Rec + Offset)^);
             varInteger:
               Value := PInteger(Rec + Offset)^;
+            varInt64:
+              Value := PInt64(Rec + Offset)^;
             varSingle:
               Value := PSingle(Rec + Offset)^;
             varDouble:
@@ -5270,6 +5350,8 @@ var
               PWord(Rec + Offset)^ := Word(Value);
             varInteger:
               PInteger(Rec + Offset)^ := Value;
+            varInt64:
+              PInt64(Rec + Offset)^ := Value;
             varSingle:
               PSingle(Rec + Offset)^ := Value;
             varDouble:
@@ -5317,7 +5399,7 @@ begin
   if not FSorted then
     Sort;
 
-  if Args.Indexed then
+  if Args.Indexed and (Args.ObjTyp <> varDispatch) then
   begin
     if (Args.Obj <> nil) and ((Args.ObjTyp = varObject) or (Args.ObjTyp = varClass)) then
     begin
@@ -5557,109 +5639,51 @@ function TJvInterpreterAdapter.DispatchCall(const Identifier: string; var Value:
   Args: TJvInterpreterArgs; Get: Boolean): Boolean; stdcall;
 var
   CallDesc: TCallDesc;
-  ParamTypes: array [0..MaxDispArgs * 4 - 1] of Byte;
-  Ptr: Integer;
-  TypePtr: Integer;
+  { the parameters as DispatchInvoke reads a varVariant: its address on 64 bits, the Variant itself on 32 }
+  OleArgs: array of OleVariant;
+  Params: array of {$IFDEF CPU64}Pointer{$ELSE}TVarData{$ENDIF CPU64};
   PVRes: PVariant;
   Names: string;
   I: Integer;
-  {$IFDEF UNICODE}
-  OleStrings: array of WideString;
-  {$ENDIF UNICODE}
 
   procedure AddParam(const Param: Variant);
-  var
-    Int: Integer;
-    Wrd: WordBool;
-    Poin: Pointer;
-    Dbl: Double;
-    TempDisp: IDispatch; //ComObj
-
-    procedure AddParam1(Typ: Byte; ParamSize: Integer; const Param);
-    begin
-      CallDesc.ArgTypes[TypePtr] := Typ;
-      Move(Param, ParamTypes[Ptr], ParamSize);
-      Inc(Ptr, ParamSize);
-      Inc(TypePtr);
-    end;
-
   begin
     case TVarData(Param).VType of
-      varShortInt, varByte, varSmallint, varWord, varInteger:
-        begin
-          Int := Param;
-          AddParam1(varInteger, SizeOf(Int), Int);
-        end;
+      varShortInt, varByte, varSmallint, varWord:
+        OleArgs[CallDesc.ArgCount] := Integer(Param);
       varLongWord:
-        begin
-          Int := Integer(TVarData(Param).VLongWord);
-          AddParam1(varInteger, SizeOf(Int), Int);
-        end;
-      varDouble, varCurrency:
-        begin
-          Dbl := Param;
-          AddParam1(varDouble, SizeOf(Dbl), Dbl);
-        end;
-      varString:
-        begin
-          Poin := V2P(Param);
-          AddParam1(varStrArg, SizeOf(Poin), Poin);
-        end;
-      varOleStr:
-        begin
-          Poin := V2P(Param);
-          AddParam1(varOleStr, SizeOf(Poin), Poin);
-        end;
-      {$IFDEF UNICODE}
-      varUString:
-        begin
-          // Convert UnicodeString to OleStr(WideString) and keep the WideString in memory during the call
-          Int := Length(OleStrings);
-          SetLength(OleStrings, Int + 1);
-          Poin := V2P(Param);
-          OleStrings[Int] := UnicodeString(Poin);
-          AddParam1(varOleStr, SizeOf(Poin), OleStrings[Int]);
-        end;
-      {$ENDIF UNICODE}
-      varBoolean:
-        begin
-          Wrd := WordBool(Param);
-          AddParam1(varBoolean, SizeOf(Wrd), Wrd);
-        end;
-      varDispatch:
-        begin
-          TempDisp := Param;//VarToInterface(Param).IFace);
-          AddParam1(varDispatch, SizeOf(TempDisp), TempDisp);
-        end;
-
+        OleArgs[CallDesc.ArgCount] := Integer(TVarData(Param).VLongWord);
+      varInt64:
+        if (Param >= Low(Integer)) and (Param <= High(Integer)) then
+          OleArgs[CallDesc.ArgCount] := Integer(Param)
+        else
+          OleArgs[CallDesc.ArgCount] := Param;
+      varCurrency:
+        OleArgs[CallDesc.ArgCount] := Double(Param);
+    else
+      OleArgs[CallDesc.ArgCount] := Param;
     end;
+    Params[CallDesc.ArgCount] := {$IFDEF CPU64}@OleArgs[CallDesc.ArgCount]{$ELSE}TVarData(OleArgs[CallDesc.ArgCount]){$ENDIF CPU64};
+    CallDesc.ArgTypes[CallDesc.ArgCount] := varVariant;
+    Inc(CallDesc.ArgCount);
   end;
 
 begin
   Result := True;
-  {$IFDEF UNICODE}
-  OleStrings := nil;
-  {$ENDIF UNICODE}
   { Call method through Ole Automation }
-  with CallDesc do
-  begin
-    if Get then
-      CallType := DISPATCH_METHOD or DISPATCH_PROPERTYGET
-    else
-      CallType := DISPATCH_PROPERTYPUT;
-    ArgCount := Args.Count;
-    NamedArgCount := 0; { named args not supported by JvInterpreter }
-  end;
+  if Get then
+    CallDesc.CallType := DISPATCH_METHOD or DISPATCH_PROPERTYGET
+  else
+    CallDesc.CallType := DISPATCH_PROPERTYPUT;
+  CallDesc.ArgCount := 0;
+  CallDesc.NamedArgCount := 0; { named args not supported by JvInterpreter }
+  SetLength(OleArgs, Args.Count + 1);
+  SetLength(Params, Args.Count + 1);
   Names := Identifier + #00;
-  Ptr := 0;
-  TypePtr := 0;
-  if not Get then
-  begin
-    AddParam(Value);
-    Inc(CallDesc.ArgCount);
-  end;
   for I := 0 to Args.Count - 1 do
     AddParam(Args.Values[I]);
+  if not Get then
+    AddParam(Value);
   Value := Null;
   { When calling procedures(without result) PVRes must be nil }
   if Args.HasResult and Get then
@@ -5667,11 +5691,7 @@ begin
   else
     PVRes := nil;
   try
-    { call }
-    // (rom) absolute removed
-    VarDispInvoke(PVRes, Args.Obj, PChar(Names), @CallDesc, @ParamTypes[0]);
-    Ptr := 0;
-    TypePtr := 0;
+    VarDispInvoke(PVRes, Args.Obj, PChar(Names), @CallDesc, Pointer(Params));
   except
     on E: EOleError do
       JvInterpreterErrorN2(ieOleAuto, -1, Identifier, E.Message);
@@ -5743,7 +5763,12 @@ begin
   PropTyp := PropInf.PropType^.Kind;
   case PropTyp of
     tkInteger, tkEnumeration:
-      SetOrdProp(Args.Obj, PropInf, Var2Type(Value, varInteger));
+      { an unsigned property and a colour take the bits of an unsigned value }
+      if (TVarData(Value).VType in [varLongWord, varInt64]) and (Value > High(Integer)) and (Value <= High(LongWord)) and
+        ((GetTypeData(PropInf.PropType^).OrdType = otULong) or (PropInf.PropType^.Name = 'TColor')) then
+        SetOrdProp(Args.Obj, PropInf, Integer(Int64(Value)))
+      else
+        SetOrdProp(Args.Obj, PropInf, Var2Type(Value, varInteger));
     tkChar, tkWChar:
       SetOrdProp(Args.Obj, PropInf, Integer(string(Value)[1]));
     tkFloat:
@@ -6326,6 +6351,56 @@ var
     Dec(FExpStackPtr);
   end;
 
+  { steps over the right operand of OpTyp; the current token is then the one Expression(OpTyp) stops at }
+
+  procedure SkipOperand(const OpTyp: TTokenKind);
+  var
+    Depth: Integer;
+    OperandNext: Boolean;
+  begin
+    Depth := 0;
+    OperandNext := True;
+    while True do
+    begin
+      NextToken;
+      case TTyp of
+        ttLB, ttLS:
+          begin
+            Inc(Depth);
+            OperandNext := True;
+          end;
+        ttRB, ttRS:
+          begin
+            if Depth = 0 then
+              Break;
+            Dec(Depth);
+            OperandNext := False;
+          end;
+        ttIdentifier..ttBoolean, ttFalse, ttTrue:
+          OperandNext := False;
+        ttPoint:
+          ;
+        ttNot..ttXor:
+          begin
+            if (Depth = 0) and not OperandNext and (Prior(TTyp) <= Prior(OpTyp)) then
+              Break;
+            OperandNext := True;
+          end;
+        ttEmpty:
+          if Depth = 0 then
+            Break
+          else
+            ErrorExpected(''')''');
+      else
+        if Depth = 0 then
+          Break;
+        OperandNext := True;
+      end;
+    end;
+    if OperandNext then
+      ErrorExpected(LoadStr2(irExpression));
+  end;
+
   { function Expression called recursively very often, so placing it
     as local function (not class method) improves performance }
 
@@ -6347,6 +6422,7 @@ var
             if TTyp = ttIdentifier then
             begin
               FCurrArgs.Clear;
+              FCurrArgs.Assignment := True;
               InternalGetValue(nil, 0, Result);
             end;
             NextToken;
@@ -6454,12 +6530,30 @@ var
             Exit;
         ttOr:
           if priorOr > Prior(OpTyp) then
-            Result := PopExp or Expression(TTyp)
+          begin
+            Tmp := PopExp;
+            if (TVarData(Tmp).VType = varBoolean) and TVarData(Tmp).VBoolean then
+            begin
+              SkipOperand(ttOr);
+              Result := True;
+            end
+            else
+              Result := Tmp or Expression(TTyp)
+          end
           else
             Exit;
         ttAnd:
           if priorAnd > Prior(OpTyp) then
-            Result := PopExp and Expression(TTyp)
+          begin
+            Tmp := PopExp;
+            if (TVarData(Tmp).VType = varBoolean) and not TVarData(Tmp).VBoolean then
+            begin
+              SkipOperand(ttAnd);
+              Result := False;
+            end
+            else
+              Result := Tmp and Expression(TTyp)
+          end
           else
             Exit;
         ttNot:
@@ -6472,11 +6566,7 @@ var
           if priorEqu > Prior(OpTyp) then
           begin
             Tmp := PopExp;
-            if (TVarData(Tmp).VType = varObject) or (TVarData(Tmp).VType = varClass) or
-              (TVarData(Tmp).VType = varSet) or (TVarData(Tmp).VType = varPointer) then
-              Result := JvInterpreterSameReference(Tmp, Expression(TTyp))
-            else
-              Result := Tmp = Expression(TTyp)
+            Result := JvInterpreterCompare(Tmp, Expression(TTyp), True)
           end
           else
             Exit;
@@ -6485,14 +6575,7 @@ var
           if priorNotEqu > Prior(OpTyp) then
           begin
             Tmp := PopExp;
-            if (TVarData(Tmp).VType = varObject) or (TVarData(Tmp).VType = varClass) or
-              (TVarData(Tmp).VType = varSet) or (TVarData(Tmp).VType = varPointer) then
-              Result := not JvInterpreterSameReference(Tmp, Expression(TTyp))
-            else
-            if TVarData(Tmp).VType = varUnknown then
-              Result := TVarData(Tmp).VUnknown <> TVarData(Expression(TTyp)).VUnknown
-            else
-              Result := Tmp <> Expression(TTyp)
+            Result := JvInterpreterCompare(Tmp, Expression(TTyp), False)
           end
           else
             Exit;
@@ -6602,6 +6685,59 @@ begin
     else
       JvInterpreterError(ieUnknown, ErrPos);
     end;
+end;
+
+{ an integer up to AHigh, a Boolean or a Char as its ordinal; AKind tells which, and one already set must be met }
+
+function TJvInterpreterExpression.OrdinalExpression(var AKind: TVarType; AHigh: Int64): Int64;
+var
+  ErrPos: Integer;
+  V: Variant;
+  Kind: TVarType;
+begin
+  ErrPos := PosBeg;
+  FAllowAssignment := False;
+  try
+    V := Expression1;
+  finally
+    FAllowAssignment := True;
+  end;
+  if TVarData(V).VType = varBoolean then
+  begin
+    Kind := varBoolean;
+    Result := Ord(V = True);
+  end
+  else
+  if VarIsStr(V) and (Length(string(V)) = 1) then
+  begin
+    Kind := varString;
+    Result := Ord(string(V)[1]);
+  end
+  else
+  begin
+    Kind := varInteger;
+    Result := High(Int64);
+    if VarIsOrdinal(V) and ((TVarData(V).VType <> varUInt64) or (TVarData(V).VInt64 >= 0)) then
+      Result := V;
+    if (Result < Low(Integer)) or (Result > AHigh) then
+      JvInterpreterError(ieIntegerRequired, ErrPos);
+  end;
+  if AKind = varEmpty then
+    AKind := Kind
+  else
+  if AKind <> Kind then
+    JvInterpreterErrorN2(ieIncompatibleTypes, ErrPos, VarTypeAsText(AKind), VarTypeAsText(Kind));
+end;
+
+function OrdinalValue(AOrdinal: Integer; AKind: TVarType): Variant;
+begin
+  if AKind = varBoolean then
+    Result := AOrdinal <> 0
+  else
+  if AKind = varString then
+    Result := string(Char(AOrdinal))
+  else
+    Result := AOrdinal;
 end;
 
 function TJvInterpreterExpression.IntegerConstant: Integer;
@@ -6895,7 +7031,7 @@ begin
   Result := False;
   if Args.Count <> 0 then
   begin
-    if TVarData(Variable).VType = varString then
+    if VarIsStr(Variable) then
     begin
       if Args.Count > 1 then
         JvInterpreterError(ieArrayTooManyParams, -1);
@@ -6980,7 +7116,7 @@ begin
   Result := False;
   if Args.Count <> 0 then
   begin
-    if TVarData(Variable).VType = varString then
+    if VarIsStr(Variable) then
     begin
       if Args.Count > 1 then
         JvInterpreterError(ieArrayTooManyParams, -1);
@@ -6989,7 +7125,14 @@ begin
       if (ElemIndex < 1) or (ElemIndex > Length(ElemStr)) or (string(Value) = '') then
         raise ERangeError.CreateRes(@RsERangeCheckError);
       ElemStr[ElemIndex] := string(Value)[1];
-      Variable := AnsiString(ElemStr);
+      case TVarData(Variable).VType of
+        varString:
+          Variable := AnsiString(ElemStr);
+        varOleStr:
+          Variable := WideString(ElemStr);
+      else
+        Variable := ElemStr;
+      end;
       Result := True;
     end
     else
@@ -7176,6 +7319,42 @@ const
 var
   FunArgs: TJvInterpreterArgs;
   VarNames: PNameArray;
+  { the script variables given to var parameters, and the count of assignments at the call }
+  Passed: array of TJvInterpreterVar;
+  CallStore: Int64;
+
+  procedure FindPassedVariables;
+  var
+    I: Integer;
+    V: TJvInterpreterVar;
+
+    function GivenOnce(AIndex: Integer): Boolean;
+    var
+      J: Integer;
+    begin
+      Result := False;
+      for J := 0 to FCurrArgs.Count - 1 do
+        if (J <> AIndex) and ((FunctionDesc.FParamTypes[J] and varByRef) <> 0) and
+          Cmp(FCurrArgs.FVarNames[J], FCurrArgs.FVarNames[AIndex]) then
+          Exit;
+      Result := True;
+    end;
+
+  begin
+    if (FunctionDesc = nil) or not FCurrArgs.FHasVars then
+      Exit;
+    CallStore := StoreCount;
+    SetLength(Passed, FCurrArgs.Count);
+    for I := 0 to FCurrArgs.Count - 1 do
+      if ((FunctionDesc.FParamTypes[I] and varByRef) <> 0) and (FCurrArgs.FVarNames[I] <> '') and GivenOnce(I) then
+      begin
+        V := FindVariable(FCurrArgs.FVarNames[I]);
+        if (V <> nil) and (V.Typ <> kwCONST) and
+          (TVarData(V.Value).VType = TVarData(FCurrArgs.Values[I]).VType) and
+          (TVarData(V.Value).VInt64 = TVarData(FCurrArgs.Values[I]).VInt64) then
+          Passed[I] := V;
+      end;
+  end;
 
   procedure EnterFunction; { TJvInterpreterFunction.InFunction local: initialization/entry of function scope }
   var
@@ -7243,7 +7422,30 @@ var
       for I := 0 to C - 1 do
         if (VarNames[I] <> '') and
           ((FCurrArgs.Types[I] and varByRef) <> 0) then
-          GetValue(VarNames[I], FCurrArgs.Values[I], FCurrArgs);
+          if LocalVars.FindVar('', VarNames[I]).LastStore <> 0 then
+            GetValue(VarNames[I], FCurrArgs.Values[I], FCurrArgs)
+          else
+            FCurrArgs.FVarNames[I] := ''; { never assigned: the variable may have been changed directly }
+    end;
+
+    { the parameters assigned before an error, where nothing else has assigned the variable given }
+
+    procedure StoreVarParamsAfterError;
+    var
+      I: Integer;
+      Param: TJvInterpreterVar;
+    begin
+      for I := 0 to High(Passed) do
+        if (Passed[I] <> nil) and (Passed[I].LastStore <= CallStore) then
+        begin
+          Param := LocalVars.FindVar('', VarNames[I]);
+          if Param.LastStore <> 0 then
+          try
+            Passed[I].Store(Param.Value);
+          except
+            { the routine's own error goes on }
+          end;
+        end;
     end;
 
   begin
@@ -7271,7 +7473,9 @@ var
       end;
 
       FCurrArgs.Count := C;
-    end;
+    end
+    else
+      StoreVarParamsAfterError;
     FC := PFunctionContext(FFunctionContext).PrevFunContext;
     LocalVars.Free;
     Dispose(PFunctionContext(FFunctionContext));
@@ -7294,6 +7498,7 @@ var
 
 begin
   CheckNotSupportedFunctionParameters;
+  FindPassedVariables;
   { allocate stack }
   EnterFunction;
   try
@@ -7355,6 +7560,17 @@ begin
   end;
   if not Result then
     Result := inherited GetValue(Identifier, Value, Args);
+end;
+
+{ the variable an assignment to Identifier stores into, nil where it is none of the script's }
+
+function TJvInterpreterFunction.FindVariable(const Identifier: string): TJvInterpreterVar;
+begin
+  Result := nil;
+  if FFunctionContext <> nil then
+    Result := LocalVars.FindVar('', Identifier);
+  if Result = nil then
+    Result := FAdapter.FSrcVarList.FindVar('', Identifier);
 end;
 
 function TJvInterpreterFunction.GetConstantValue(const Identifier: string; var Value: Variant): Boolean;
@@ -7588,7 +7804,7 @@ begin
       NextToken
     else
       SkipStatement;
-    if TTyp = ttEnd then
+    if (TTyp = ttEnd) and not FBacked then
     begin
       NextToken;
       Break;
@@ -7814,12 +8030,12 @@ begin
     MyArgs.Obj := FCurrArgs.Obj;
     MyArgs.ObjTyp := FCurrArgs.ObjTyp;
     try
-      if GetValue(Identifier, Variable, MyArgs) then
+      if (MyArgs.ObjTyp <> varDispatch) and GetValue(Identifier, Variable, MyArgs) then
       begin
         if not SetElement(Variable, FVResult, FCurrArgs) then
           { problem }
           JvInterpreterError(ieArrayRequired, PosBeg);
-        if (TVarData(Variable).VType = varString) and
+        if VarIsStr(Variable) and
           not SetValue(Identifier, Variable, MyArgs) then
           JvInterpreterErrorN(ieUnknownIdentifier, PosBeg, Identifier);
         if VarIsArray(Variable) and
@@ -8032,6 +8248,8 @@ var
   I: Integer;
   DoCurPos: Integer;
   iBeg, iEnd: Integer;
+  Kind, LoopTyp: TVarType;
+  LoopVar: TJvInterpreterVar;
   LoopVariable: string;
   ForwardDirection: Boolean;
 begin
@@ -8047,13 +8265,24 @@ begin
   if TTyp <> ttEqu then
     ErrorExpected('''=''');
   NextToken;
-  iBeg := Expression2(varInteger);
+  Kind := varEmpty;
+  iBeg := OrdinalExpression(Kind, High(Integer));
   if (TTyp <> ttTo) and (TTyp <> ttDownTo) then
     ErrorExpected('''' + kwTO + RsEXOrX + kwDOWNTO + '''');
   ForwardDirection := TTyp = ttTo;
 
   NextToken;
-  iEnd := Expression2(varInteger);
+  iEnd := OrdinalExpression(Kind, High(Integer));
+  if Kind <> varInteger then
+  begin
+    LoopVar := FindVariable(LoopVariable);
+    if LoopVar <> nil then
+    begin
+      LoopTyp := LoopVar.VTyp and varTypeMask;
+      if (LoopTyp <> Kind) and (LoopTyp <> varEmpty) and (LoopTyp <> varVariant) then
+        JvInterpreterErrorN2(ieIncompatibleTypes, PosBeg, VarTypeAsText(LoopTyp), VarTypeAsText(Kind));
+    end;
+  end;
   if TTyp <> ttDo then
     ErrorExpected('''' + kwDO + '''');
   DoCurPos := CurPos;
@@ -8064,7 +8293,7 @@ begin
     for I := iBeg to iEnd do
     begin
       FCurrArgs.Clear;
-      if not SetValue(LoopVariable, I, FCurrArgs) then
+      if not SetValue(LoopVariable, OrdinalValue(I, Kind), FCurrArgs) then
         JvInterpreterErrorN(ieUnknownIdentifier, PosBeg, LoopVariable);
       FContinue := False;
       FBreak := False;
@@ -8084,7 +8313,7 @@ begin
     for I := iBeg downto iEnd do
     begin
       FCurrArgs.Clear;
-      if not SetValue(LoopVariable, I, FCurrArgs) then
+      if not SetValue(LoopVariable, OrdinalValue(I, Kind), FCurrArgs) then
         JvInterpreterErrorN(ieUnknownIdentifier, PosBeg, LoopVariable);
       FContinue := False;
       FBreak := False;
@@ -8109,10 +8338,12 @@ end;
 
 procedure TJvInterpreterFunction.InterpretCase;
 var
-  Selector, Expression, I: Integer;
-  ExpressionArray: array of array [0..1] of Integer;
+  Selector, Expression: Int64;
+  I: Integer;
+  Kind: TVarType;
+  ExpressionArray: array of array [0..1] of Int64;
 
-  function InCase(CaseSel: Integer): Boolean;
+  function InCase(CaseSel: Int64): Boolean;
   var
     I: Integer;
   begin
@@ -8127,7 +8358,8 @@ var
 
 begin
   NextToken;
-  Selector := Expression2(varInteger);
+  Kind := varEmpty;
+  Selector := OrdinalExpression(Kind, High(LongWord));
   if TTyp <> ttOf then
     ErrorExpected('''' + kwOF + '''');
   NextToken;
@@ -8136,14 +8368,14 @@ begin
     case TTyp of
       ttSemicolon:
         NextToken;
-      ttIdentifier, ttInteger, ttMinus:
+      ttIdentifier, ttInteger, ttMinus, ttString, ttTrue, ttFalse:
         begin
           ExpressionArray := nil;
           SetLength(ExpressionArray, 1);
           I := 0;
           while True do
           begin
-            Expression := Expression2(varInteger);
+            Expression := OrdinalExpression(Kind, High(LongWord));
             ExpressionArray[Length(ExpressionArray) - 1][I] := Expression;
             if TTyp = ttDoublePoint then
               I := 1
@@ -8236,8 +8468,9 @@ end;
 
 procedure TJvInterpreterFunction.InterpretConst(AddVarFunc: TJvInterpreterAddVarFunc);
 var
-  Identifier: string;
+  Identifier, FirstToken: string;
   Value: Variant;
+  ErrPos: Integer;
 begin
   repeat
     NextToken;
@@ -8248,7 +8481,11 @@ begin
     if TTyp <> ttEqu then
       ErrorExpected('=');
     NextToken;
+    FirstToken := TokenStr;
+    ErrPos := PosBeg;
     Value := Expression1;
+    if JvInterpreterVarIsBorrowed(Value) then
+      JvInterpreterErrorN2(ieExpected, ErrPos, 'Constant expression', '''' + FirstToken + '''');
 
     AddVarFunc(FCurUnitName, Identifier, kwCONST, varEmpty, Value,
       TJvInterpreterSimpleDataType.Create(VarType(Value)));
@@ -8627,7 +8864,7 @@ var
 
   procedure ReadParams;
   var
-    VarParam, VarConst: Boolean;
+    VarParam, VarConst, Named: Boolean;
     ParamType: string;
     iBeg: Integer;
   begin
@@ -8635,6 +8872,7 @@ var
     begin
       VarParam := False;
       VarConst := False;
+      Named := False;
       NextToken;
       if TTyp = ttRB then
         Break;
@@ -8660,21 +8898,34 @@ var
               if FunctionDesc.ParamCount >= Length(FunctionDesc.FParamNames) then
                 JvInterpreterError(ieTooManyParams, CurPos);
               FunctionDesc.FParamNames[FunctionDesc.ParamCount] := Token;
+              Named := True;
             end;
-          ttSemicolon: Break;
-          ttRB: Exit;
-          ttColon:
+          ttEmpty:
+            ErrorExpected(''')''');
+          ttSemicolon, ttRB, ttColon:
             begin
-              NextToken;
-              if TTyp <> ttIdentifier then
-                ErrorExpected(LoadStr2(irIdentifier));
-              ParamType := Token;
+              if (TTyp <> ttColon) and not Named then
+              begin
+                if TTyp = ttRB then
+                  Exit;
+                Break;
+              end;
+              ParamType := '';
+              if TTyp = ttColon then
+              begin
+                NextToken;
+                if TTyp <> ttIdentifier then
+                  ErrorExpected(LoadStr2(irIdentifier));
+                ParamType := Token;
+              end;
               while True do
               begin
                 if TTyp = ttRB then
                   Back;
                 if TTyp in [ttRB, ttSemicolon] then
                   Break;
+                if TTyp = ttEmpty then
+                  ErrorExpected(''')''');
                 NextToken;
               end;
               if FunctionDesc.FParamCount >= Length(FunctionDesc.FParamTypeNames) then
@@ -9463,7 +9714,11 @@ end;
 
 procedure TJvInterpreterRecord.AddField(const UnitName, Identifier, Typ: string;
   VTyp: Word; const Value: Variant; DataType: IJvInterpreterDataType);
+var
+  Unused: Variant;
 begin
+  JvInterpreterVarCopy(Unused, Value);
+  JvInterpreterVarFree(Unused);
   SetLength(Fields, FieldCount + 1);
   Fields[FieldCount].Identifier := Identifier;
   Fields[FieldCount].Typ := varEmpty;

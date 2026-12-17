@@ -255,14 +255,45 @@ begin
   Value := Extended(Math.LogN(Extended(Args.Values[0]), Extended(Args.Values[1])));
 end;
 
+function HasReal(Args: TJvInterpreterArgs): Boolean;
+begin
+  Result := VarIsFloat(Args.Values[0]) or VarIsFloat(Args.Values[1]) or
+    (TVarData(Args.Values[0]).VType = varDate) or (TVarData(Args.Values[1]).VType = varDate);
+end;
+
+{ an integer an Integer can not hold }
+
+function HasLargeInteger(Args: TJvInterpreterArgs): Boolean;
+
+  function IsLarge(const V: Variant): Boolean;
+  begin
+    Result := (TVarData(V).VType in [varLongWord, varInt64]) and ((V < Low(Integer)) or (V > High(Integer)));
+  end;
+
+begin
+  Result := IsLarge(Args.Values[0]) or IsLarge(Args.Values[1]);
+end;
+
 procedure JvInterpreter_Max(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := Max(Integer(Args.Values[0]), Integer(Args.Values[1]));
+  if HasReal(Args) then
+    Value := Max(Double(Args.Values[0]), Double(Args.Values[1]))
+  else
+  if HasLargeInteger(Args) then
+    Value := Max(Int64(Args.Values[0]), Int64(Args.Values[1]))
+  else
+    Value := Max(Integer(Args.Values[0]), Integer(Args.Values[1]));
 end;
 
 procedure JvInterpreter_Min(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := Min(Integer(Args.Values[0]), Integer(Args.Values[1]));
+  if HasReal(Args) then
+    Value := Min(Double(Args.Values[0]), Double(Args.Values[1]))
+  else
+  if HasLargeInteger(Args) then
+    Value := Min(Int64(Args.Values[0]), Int64(Args.Values[1]))
+  else
+    Value := Min(Integer(Args.Values[0]), Integer(Args.Values[1]));
 end;
 
 procedure JvInterpreter_Power(var Value: Variant; Args: TJvInterpreterArgs);

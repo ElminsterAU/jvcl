@@ -713,6 +713,28 @@ begin
   TGraphic(Args.Obj).LoadFromClipboardFormat(Args.Values[0], Args.Values[1], Args.Values[2]);
 end;
 
+{ the arguments as they are and as the graphic leaves them }
+
+function HandleArgument(const V: Variant): NativeInt;
+begin
+  case TVarData(V).VType of
+    varLongWord:
+      Result := NativeInt(TVarData(V).VLongWord);
+    varInt64, varUInt64:
+      Result := NativeInt(TVarData(V).VInt64);
+    varSmallint, varInteger, varShortInt, varByte, varWord:
+      Result := V;
+  else
+    Result := 0;
+  end;
+end;
+
+procedure StoreChangedArgument(var V: Variant; AValue: NativeInt);
+begin
+  if (TVarData(V).VType in [varEmpty, varNull]) or (AValue <> HandleArgument(V)) then
+    V := AValue;
+end;
+
 { procedure SaveToClipboardFormat(var AFormat: Word; var AData: THandle; var APalette: HPALETTE); }
 
 procedure TGraphic_SaveToClipboardFormat(var Value: Variant; Args: TJvInterpreterArgs);
@@ -721,11 +743,14 @@ var
   AData: THandle;
   APalette: HPALETTE;
 begin
-  AFormat := Word(TVarData(Args.Values[0]).VSmallInt);
-  AData := THandle(TVarData(Args.Values[1]).VInteger);
-  APalette := HPALETTE(TVarData(Args.Values[2]).VInteger);
+  AFormat := Word(HandleArgument(Args.Values[0]));
+  AData := THandle(HandleArgument(Args.Values[1]));
+  APalette := HPALETTE(HandleArgument(Args.Values[2]));
 
   TGraphic(Args.Obj).SaveToClipboardFormat(AFormat, AData, APalette);
+  StoreChangedArgument(Args.Values[0], AFormat);
+  StoreChangedArgument(Args.Values[1], NativeInt(AData));
+  StoreChangedArgument(Args.Values[2], NativeInt(APalette));
 end;
 
 
@@ -867,11 +892,14 @@ var
   AData: THandle;
   APalette: HPALETTE;
 begin
-  AFormat := Word(TVarData(Args.Values[0]).VSmallInt);
-  AData := THandle(TVarData(Args.Values[1]).VInteger);
-  APalette := HPALETTE(TVarData(Args.Values[2]).VInteger);
+  AFormat := Word(HandleArgument(Args.Values[0]));
+  AData := THandle(HandleArgument(Args.Values[1]));
+  APalette := HPALETTE(HandleArgument(Args.Values[2]));
 
   TPicture(Args.Obj).SaveToClipboardFormat(AFormat, AData, APalette);
+  StoreChangedArgument(Args.Values[0], AFormat);
+  StoreChangedArgument(Args.Values[1], NativeInt(AData));
+  StoreChangedArgument(Args.Values[2], NativeInt(APalette));
 end;
 
 { function SupportsClipboardFormat(AFormat: Word): Boolean; }
@@ -1038,11 +1066,14 @@ var
   AData: THandle;
   APalette: HPALETTE;
 begin
-  AFormat := Word(TVarData(Args.Values[0]).VSmallInt);
-  AData := THandle(TVarData(Args.Values[1]).VInteger);
-  APalette := HPALETTE(TVarData(Args.Values[2]).VInteger);
+  AFormat := Word(HandleArgument(Args.Values[0]));
+  AData := THandle(HandleArgument(Args.Values[1]));
+  APalette := HPALETTE(HandleArgument(Args.Values[2]));
 
   TMetafile(Args.Obj).SaveToClipboardFormat(AFormat, AData, APalette);
+  StoreChangedArgument(Args.Values[0], AFormat);
+  StoreChangedArgument(Args.Values[1], NativeInt(AData));
+  StoreChangedArgument(Args.Values[2], NativeInt(APalette));
 end;
 
 { procedure Assign(Source: TPersistent); }
@@ -1248,11 +1279,14 @@ var
   AData: THandle;
   APalette: HPALETTE;
 begin
-  AFormat := Word(TVarData(Args.Values[0]).VSmallInt);
-  AData := THandle(TVarData(Args.Values[1]).VInteger);
-  APalette := HPALETTE(TVarData(Args.Values[2]).VInteger);
+  AFormat := Word(HandleArgument(Args.Values[0]));
+  AData := THandle(HandleArgument(Args.Values[1]));
+  APalette := HPALETTE(HandleArgument(Args.Values[2]));
 
   TBitmap(Args.Obj).SaveToClipboardFormat(AFormat, AData, APalette);
+  StoreChangedArgument(Args.Values[0], AFormat);
+  StoreChangedArgument(Args.Values[1], NativeInt(AData));
+  StoreChangedArgument(Args.Values[2], NativeInt(APalette));
 end;
 
 
