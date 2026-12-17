@@ -263,8 +263,22 @@ end;
 { function CompareMem(P1, P2: Pointer; Length: Integer): Boolean; }
 
 procedure JvInterpreter_CompareMem(var Value: Variant; Args: TJvInterpreterArgs);
+
+  function Bytes(const V: Variant; var Buffer: AnsiString): Pointer;
+  begin
+    if (TVarData(V).VType = varPointer) or (TVarData(V).VType = varObject) or (TVarData(V).VType = varClass) then
+      Result := V2P(V)
+    else
+    begin
+      Buffer := JvInterpreterVarBufferArg(V, Args.Values[2]);
+      Result := Pointer(Buffer);
+    end;
+  end;
+
+var
+  A, B: AnsiString;
 begin
-  Value := CompareMem(V2P(Args.Values[0]), V2P(Args.Values[1]), Args.Values[2]);
+  Value := CompareMem(Bytes(Args.Values[0], A), Bytes(Args.Values[1], B), Args.Values[2]);
 end;
 
 { function CompareText(const S1, S2: string): Integer; }
@@ -338,15 +352,23 @@ end;
 { function AnsiStrLower(Str: PChar): PChar; }
 
 procedure JvInterpreter_AnsiStrLower(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  Value := string(AnsiStrLower(PChar(string(Args.Values[0]))));
+  S := string(Args.Values[0]);
+  UniqueString(S);
+  Value := string(AnsiStrLower(PChar(S)));
 end;
 
 { function AnsiStrUpper(Str: PChar): PChar; }
 
 procedure JvInterpreter_AnsiStrUpper(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  Value := string(AnsiStrUpper(PChar(string(Args.Values[0]))));
+  S := string(Args.Values[0]);
+  UniqueString(S);
+  Value := string(AnsiStrUpper(PChar(S)));
 end;
 
 { function AnsiLastChar(const S: string): PChar; }
@@ -769,60 +791,86 @@ begin
   Value := string(StrEnd(PChar(string(Args.Values[0]))));
 end;
 
+{ the first Count characters of S, Count taken as a Cardinal }
+
+function LeadingChars(const S: string; const Count: Variant): string;
+begin
+  if Cardinal(Int64(Count)) < Cardinal(Length(S)) then
+    Result := Copy(S, 1, Cardinal(Int64(Count)))
+  else
+    Result := S;
+end;
+
 { function StrMove(Dest, Source: PChar; Count: Cardinal): PChar; }
 
 procedure JvInterpreter_StrMove(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S, Source, Moved: string;
 begin
-  Value := string(StrMove(PChar(string(Args.Values[0])), PChar(string(Args.Values[1])), Args.Values[2]));
+  S := string(Args.Values[0]);
+  Source := string(Args.Values[1]);
+  Moved := LeadingChars(Source, Args.Values[2]);
+  if Cardinal(Int64(Args.Values[2])) > Cardinal(Length(Source)) then
+    Value := string(PChar(Moved))
+  else
+    Value := string(PChar(Moved + Copy(S, Length(Moved) + 1, Length(S))));
 end;
 
 { function StrCopy(Dest, Source: PChar): PChar; }
 
 procedure JvInterpreter_StrCopy(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrCopy(PChar(string(Args.Values[0])), PChar(string(Args.Values[1]))));
+  Value := string(PChar(string(Args.Values[1])));
 end;
 
 { function StrECopy(Dest, Source: PChar): PChar; }
 
 procedure JvInterpreter_StrECopy(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrECopy(PChar(string(Args.Values[0])), PChar(string(Args.Values[1]))));
+  Value := '';
 end;
 
 { function StrLCopy(Dest, Source: PChar; MaxLen: Cardinal): PChar; }
 
 procedure JvInterpreter_StrLCopy(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrLCopy(PChar(string(Args.Values[0])), PChar(string(Args.Values[1])), Args.Values[2]));
+  Value := LeadingChars(string(PChar(string(Args.Values[1]))), Args.Values[2]);
 end;
 
 { function StrPCopy(Dest: PChar; const Source: string): PChar; }
 
 procedure JvInterpreter_StrPCopy(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrPCopy(PChar(string(Args.Values[0])), Args.Values[1]));
+  Value := string(PChar(string(Args.Values[1])));
 end;
 
 { function StrPLCopy(Dest: PChar; const Source: string; MaxLen: Cardinal): PChar; }
 
 procedure JvInterpreter_StrPLCopy(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrPLCopy(PChar(string(Args.Values[0])), Args.Values[1], Args.Values[2]));
+  Value := LeadingChars(string(PChar(string(Args.Values[1]))), Args.Values[2]);
 end;
 
 { function StrCat(Dest, Source: PChar): PChar; }
 
 procedure JvInterpreter_StrCat(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrCat(PChar(string(Args.Values[0])), PChar(string(Args.Values[1]))));
+  Value := string(PChar(string(Args.Values[0]))) + string(PChar(string(Args.Values[1])));
 end;
 
 { function StrLCat(Dest, Source: PChar; MaxLen: Cardinal): PChar; }
 
 procedure JvInterpreter_StrLCat(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
+  MaxLen: Cardinal;
 begin
-  Value := string(StrLCat(PChar(string(Args.Values[0])), PChar(string(Args.Values[1])), Args.Values[2]));
+  S := string(PChar(string(Args.Values[0])));
+  MaxLen := Cardinal(Int64(Args.Values[2]));
+  if MaxLen > Cardinal(Length(S)) then
+    Value := S + LeadingChars(string(PChar(string(Args.Values[1]))), MaxLen - Cardinal(Length(S)))
+  else
+    Value := S;
 end;
 
 { function StrComp(Str1, Str2: PChar): Integer; }
@@ -877,15 +925,23 @@ end;
 { function StrUpper(Str: PChar): PChar; }
 
 procedure JvInterpreter_StrUpper(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  Value := string(StrUpper(PChar(string(Args.Values[0]))));
+  S := string(Args.Values[0]);
+  UniqueString(S);
+  Value := string(StrUpper(PChar(S)));
 end;
 
 { function StrLower(Str: PChar): PChar; }
 
 procedure JvInterpreter_StrLower(var Value: Variant; Args: TJvInterpreterArgs);
+var
+  S: string;
 begin
-  Value := string(StrLower(PChar(string(Args.Values[0]))));
+  S := string(Args.Values[0]);
+  UniqueString(S);
+  Value := string(StrLower(PChar(S)));
 end;
 
 { function StrPas(Str: PChar): string; }
@@ -899,28 +955,28 @@ end;
 
 procedure JvInterpreter_StrAlloc(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrAlloc(Args.Values[0]));
+  Value := '';
 end;
 
 { function StrBufSize(Str: PChar): Cardinal; }
 
 procedure JvInterpreter_StrBufSize(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := Integer(StrBufSize(PChar(string(Args.Values[0]))));
+  Value := Length(string(Args.Values[0])) + 1;
 end;
 
 { function StrNew(Str: PChar): PChar; }
 
 procedure JvInterpreter_StrNew(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  Value := string(StrNew(PChar(string(Args.Values[0]))));
+  Value := string(PChar(string(Args.Values[0])));
 end;
 
 { procedure StrDispose(Str: PChar); }
 
 procedure JvInterpreter_StrDispose(var Value: Variant; Args: TJvInterpreterArgs);
 begin
-  StrDispose(PChar(string(Args.Values[0])));
+  Value := Unassigned;
 end;
 
 { function Format(const Format: string; const Args: array of const): string; }

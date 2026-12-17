@@ -198,7 +198,6 @@ const
   cJvInterpreterMaxArgs = 32;
 
   { max fields allowed in records }
-  cJvInterpreterMaxRecFields = 32;
 
   // (rom) added
   cJvInterpreterStackMax = 199;
@@ -469,7 +468,7 @@ type
     Value: Variant;
   end;
 
-  TJvInterpreterRecFields = array [0..cJvInterpreterMaxRecFields] of TJvInterpreterRecField;
+  TJvInterpreterRecFields = array of TJvInterpreterRecField;
 
   TJvInterpreterRecord = class(TJvInterpreterIdentifier)
   protected
@@ -637,6 +636,8 @@ type
       Data: Pointer); virtual;
     function GetValue(Expression: TJvInterpreterExpression; const Identifier: string;
       var Value: Variant; Args: TJvInterpreterArgs): Boolean; virtual;
+    function GetConstantValue(Expression: TJvInterpreterExpression; const Identifier: string;
+      var Value: Variant; Args: TJvInterpreterArgs; out Known: Boolean): Boolean;
     function SetValue(Expression: TJvInterpreterExpression; const Identifier: string;
       const Value: Variant; Args: TJvInterpreterArgs): Boolean; virtual;
     function GetElement(Expression: TJvInterpreterExpression; const Variable: Variant;
@@ -860,6 +861,7 @@ type
     FPrevTTyp: TTokenKind;
     FTokenCount: Int64;
     FAllowAssignment: Boolean;
+    FConstantOnly: Boolean;
     FArgs: TJvInterpreterArgs; { data }
     FCurrArgs: TJvInterpreterArgs; { pointer to current }
     FPStream: TStream; { parsed source }
@@ -900,6 +902,8 @@ type
     procedure Parse;
     function Expression1: Variant;
     function Expression2(const ExpType: Word): Variant;
+    function IntegerConstant: Integer;
+    function GetConstantValue(const Identifier: string; var Value: Variant): Boolean; virtual;
     function SetExpression1: Variant;
     procedure NextToken;
     function GetValue(const Identifier: string; var Value: Variant;
@@ -1000,6 +1004,7 @@ type
       var Args: TJvInterpreterArgs): Boolean; override;
     function SetValue(const Identifier: string; const Value: Variant;
       var Args: TJvInterpreterArgs): Boolean; override;
+    function GetConstantValue(const Identifier: string; var Value: Variant): Boolean; override;
     property LocalVars: TJvInterpreterVarList read GetLocalVars;
     property EventList: TList read FEventList;
   public
@@ -1691,6 +1696,13 @@ begin
   TVarData(Result).VType := varSet;
 end;
 
+function SetMemberBit(Member: Integer): Integer;
+begin
+  if (Member < 0) or (Member > 31) then
+    raise ERangeError.CreateRes(@RsERangeCheckError);
+  Result := 1 shl Member;
+end;
+
 function V2S(V: Variant): Integer;
 var
   I: Integer;
@@ -1704,7 +1716,7 @@ begin
       but it may be set constant, so we must convert it now }
     Result := 0;
     for I := VarArrayLowBound(V, 1) to VarArrayHighBound(V, 1) do
-      Result := Result or 1 shl Integer(V[I]);
+      Result := Result or SetMemberBit(Integer(V[I]));
   end;
 end;
 
@@ -2239,6 +2251,16 @@ begin
   end;
 end;
 
+{ the bytes one element of an array of ItemType takes, a string element as a string reference }
+
+function JvInterpreterArrayItemBytes(ItemType: Integer): Integer;
+begin
+  if ItemType = varString then
+    Result := SizeOf(string)
+  else
+    Result := Typ2Size(ItemType);
+end;
+
 {Allocate memory for new array}
 
 function JvInterpreterArrayInit(const Dimension: Integer;
@@ -2249,6 +2271,7 @@ var
   SS: TStringList;
   AA: Integer;
   ArraySize: Integer;
+  Size: Int64;
   I: Integer;
 begin
   if (Dimension < 1) or (Dimension > cJvInterpreterMaxArgs) then
@@ -2258,6 +2281,13 @@ begin
     // For dynamic arrays BeginPos[AA] <= EndPos[AA]
     if (not (BeginPos[AA] <= EndPos[AA])) and
       (Dimension <> 1) and (BeginPos[AA] <> 0) and (EndPos[AA] <> -1) then
+      JvInterpreterError(ieArrayBadRange, -1);
+  end;
+  Size := JvInterpreterArrayItemBytes(ItemType);
+  for AA := 0 to Dimension - 1 do
+  begin
+    Size := Size * (Int64(EndPos[AA]) - BeginPos[AA] + 1);
+    if Size > High(Integer) then
       JvInterpreterError(ieArrayBadRange, -1);
   end;
 
@@ -2326,8 +2356,77 @@ procedure RefuseRecordOrArrayAs(const V: Variant; const ATarget: string);
 begin
   if TVarData(V).VType = varRecord then
     JvInterpreterErrorN2(ieIncompatibleTypes, -1, ATarget, TJvInterpreterRecHolder(TVarData(V).VPointer).RecordType);
-  if TVarData(V).VType = varArray then
+  if (TVarData(V).VType = varArray) or VarIsArray(V) then
     JvInterpreterErrorN2(ieIncompatibleTypes, -1, ATarget, 'Array');
+end;
+
+{ V cast to the simple type VT: a number, Boolean, date or string is converted, as a cast of a Variant is;
+  an integer keeps its low bits in another integer type; an object, class, pointer, set or interface
+  keeps its payload, except that only nil is a string }
+
+function JvInterpreterCastAsType(const V: Variant; VT: Word; const TypeName: string): Variant;
+var
+  ToInteger, Convert: Boolean;
+begin
+  if (VT = varString) and VarIsStr(V) then
+  begin
+    Result := V;
+    Exit;
+  end;
+  ToInteger := (VT = varInteger) or (VT = varSmallint) or (VT = varByte) or (VT = varWord) or (VT = varLongWord);
+  case TVarData(V).VType of
+    varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varUInt64:
+      begin
+        if Cmp(TypeName, 'Char') then
+        begin
+          Result := Char(Word(Int64(V)));
+          Exit;
+        end;
+        if ToInteger then
+        begin
+          case VT of
+            varByte:
+              Result := Byte(Int64(V));
+            varWord:
+              Result := Word(Int64(V));
+            varSmallint:
+              Result := SmallInt(Int64(V));
+            varLongWord:
+              Result := LongWord(Int64(V));
+          else
+            Result := Integer(Int64(V));
+          end;
+          Exit;
+        end;
+        Convert := True;
+      end;
+    varBoolean:
+      begin
+        if ToInteger then
+        begin
+          Result := Ord(Boolean(V));
+          TVarData(Result).VType := VT;
+          Exit;
+        end;
+        Convert := True;
+      end;
+    varEmpty, varNull:
+      begin
+        Result := VarAsType(JvInterpreterVarAsType(V, VT), VT);
+        Exit;
+      end;
+    varSingle, varDouble, varCurrency, varDate, varString, varUString, varOleStr:
+      Convert := True;
+  else
+    Convert := VT = varString;
+  end;
+  if Convert then
+    Result := JvInterpreterVarAsType(V, VT)
+  else
+  begin
+    Result := V;
+    TVarData(Result).VType := VT;
+  end;
 end;
 
 { Set element for array }
@@ -2363,7 +2462,7 @@ begin
       PDouble(P)^ := Value;
     varString:
       begin
-        Value := VarAsType(Value, varString);
+        Value := VarAsType(Value, varUString);
         TStringList(JvInterpreterArrayRec^.Memory).Strings[Offset] := Value;
       end;
     varEmpty:
@@ -2438,6 +2537,8 @@ begin
     raise EJVCLException.CreateRes(@RsESorryDynamicArraysSupportIsMadeForO);
   if ASize < 0 then
     raise ERangeError.CreateRes(@RsERangeCheckError);
+  if Int64(ASize) * JvInterpreterArrayItemBytes(ArrayRec^.ItemType) > High(Integer) then
+    JvInterpreterError(ieArrayBadRange, -1);
   OldSize := ArrayRec^.Size;
   if ArrayRec^.ItemType = varString then
   begin
@@ -2539,6 +2640,8 @@ begin
     raise EJVCLException.CreateRes(@RsESorryForOneDimensionalArraysOnly);
   if (AElement < ArrayRec^.BeginPos[0]) or (AElement > ArrayRec^.EndPos[0]) then
     JvInterpreterError(ieArrayIndexOutOfBounds, -1);
+  if (Int64(ArrayRec^.Size) + 1) * JvInterpreterArrayItemBytes(ArrayRec^.ItemType) > High(Integer) then
+    JvInterpreterError(ieArrayBadRange, -1);
   if ArrayRec^.ItemType = varString then
     TStringList(ArrayRec^.Memory).Insert(AElement - ArrayRec^.BeginPos[0], '')
   else
@@ -4036,6 +4139,7 @@ begin
   JvInterpreterRecord.DestroyFunc := DestroyFunc;
   JvInterpreterRecord.CopyFunc := CopyFunc;
   JvInterpreterRecord.Data := Data;
+  SetLength(JvInterpreterRecord.Fields, Length(Fields));
   for I := Low(Fields) to High(Fields) do
   begin
     JvInterpreterRecord.Fields[I] := Fields[I];
@@ -4841,8 +4945,13 @@ var
     if Result then
     begin
       RefuseRecordOrArrayAs(Args.Values[0], Identifier);
-      Value := Args.Values[0];
-      TVarData(Value).VType := VT;
+      if VT = varObject then
+      begin
+        Value := Args.Values[0];
+        TVarData(Value).VType := VT;
+      end
+      else
+        Value := JvInterpreterCastAsType(Args.Values[0], VT, Identifier);
     end;
   end;
 
@@ -4971,6 +5080,56 @@ begin
       Exit;
   end;
   Result := False;
+end;
+
+function TJvInterpreterAdapter.GetConstantValue(Expression: TJvInterpreterExpression; const Identifier: string;
+  var Value: Variant; Args: TJvInterpreterArgs; out Known: Boolean): Boolean;
+var
+  I: Integer;
+  V: TJvInterpreterVar;
+begin
+  if not FSorted then
+    Sort;
+  Known := True;
+  Result := False;
+  if FClassList.Find(Identifier, I) then
+    Exit;
+  Result := True;
+  if Cmp(Identifier, kwNIL) then
+    Value := P2V(nil)
+  else
+  if Cmp(Identifier, 'Null') then
+    Value := Null
+  else
+  if FConstList.Find(Identifier, I) then
+  begin
+    CheckAction(Expression, Args, TJvInterpreterConst(FConstList[I]).Data);
+    Value := TJvInterpreterConst(FConstList[I]).Value;
+  end
+  else
+    Result := False;
+  if Result or FFunctionList.Find(Identifier, I) or (TypeName2VarTyp(Identifier) <> varEmpty) then
+    Exit;
+  if not DisableExternalFunctions then
+    for I := 0 to FExtFunctionList.Count - 1 do
+      if Cmp(TJvInterpreterExtFunction(FExtFunctionList[I]).Identifier, Identifier) then
+        Exit;
+  {$IFDEF JvInterpreter_OLEAUTO}
+  if Cmp(Identifier, 'CreateOleObject') or Cmp(Identifier, 'GetActiveOleObject') or Cmp(Identifier, 'GetOleObject') then
+    Exit;
+  {$ENDIF JvInterpreter_OLEAUTO}
+  V := FSrcVarList.FindVar('', Identifier);
+  if V <> nil then
+  begin
+    Result := V.Typ = kwCONST;
+    if Result then
+      JvInterpreterVarCopy(Value, V.Value);
+    Exit;
+  end;
+  for I := 0 to FSrcUnitList.Count - 1 do
+    if Cmp(TJvInterpreterSrcUnit(FSrcUnitList[I]).Identifier, Identifier) then
+      Exit;
+  Known := FOnGetList.Count > 0;
 end;
 
 function TJvInterpreterAdapter.SetValue(Expression: TJvInterpreterExpression; const Identifier: string;
@@ -6443,6 +6602,25 @@ begin
     end;
 end;
 
+function TJvInterpreterExpression.IntegerConstant: Integer;
+begin
+  FConstantOnly := True;
+  try
+    Result := Expression2(varInteger);
+  finally
+    FConstantOnly := False;
+  end;
+end;
+
+function TJvInterpreterExpression.GetConstantValue(const Identifier: string; var Value: Variant): Boolean;
+var
+  Known: Boolean;
+begin
+  Result := FAdapter.GetConstantValue(Self, Identifier, Value, FCurrArgs, Known);
+  if not Known and Assigned(FSharedAdapter) then
+    Result := FSharedAdapter.GetConstantValue(Self, Identifier, Value, FCurrArgs, Known);
+end;
+
 { calulate set expressions, such as: [fsBold, fsItalic] }
 
 function TJvInterpreterExpression.SetExpression1: Variant;
@@ -6456,14 +6634,14 @@ begin
       ttIdentifier, ttInteger:
         begin
           if TTyp = ttInteger then
-            Result := Result or Integer(Token)
+            Result := Result or SetMemberBit(Integer(Token))
           else
           begin
             FCurrArgs.Clear;
             InternalGetValue(nil, 0, V1);
             if not VarIsOrdinal(V1) then
               JvInterpreterError(ieIntegerRequired, PosBeg);
-            Result := Result or 1 shl Integer(V1);
+            Result := Result or SetMemberBit(Integer(V1));
           end;
           NextToken; { skip ',' }
           if TTyp = ttCol then
@@ -6492,6 +6670,12 @@ procedure TJvInterpreterExpression.ReadArgs;
   begin
     { open array or set constant }
     NextToken;
+    if TTyp = ttRS then
+    begin
+      Result := VarArrayCreate([0, -1], varVariant);
+      NextToken;
+      Exit;
+    end;
     SetLength(Values, 1);
     Values[0] := Expression1;
     I := 1;
@@ -6584,6 +6768,7 @@ procedure TJvInterpreterExpression.InternalGetValue(Obj: Pointer; ObjTyp: Word;
   var Result: Variant);
 var
   Identifier: string;
+  ErrPos: Integer;
   V: Variant;
   VType: TVarType;
 
@@ -6607,6 +6792,15 @@ var
 
 begin
   Identifier := Token;
+  if FConstantOnly then
+  begin
+    ErrPos := PosBeg;
+    NextToken;
+    if (TTyp in [ttLB, ttLS, ttPoint]) or not GetConstantValue(Identifier, Result) then
+      JvInterpreterErrorN2(ieExpected, ErrPos, 'Constant expression', '''' + Identifier + '''');
+    Back;
+    Exit;
+  end;
   NextToken;
   FCurrArgs.Indexed := TTyp = ttLS;
   if TTyp in [ttLB, ttLS] then
@@ -7158,6 +7352,24 @@ begin
   end;
   if not Result then
     Result := inherited GetValue(Identifier, Value, Args);
+end;
+
+function TJvInterpreterFunction.GetConstantValue(const Identifier: string; var Value: Variant): Boolean;
+var
+  V: TJvInterpreterVar;
+begin
+  if FFunctionContext <> nil then
+  begin
+    V := PFunctionContext(FFunctionContext).LocalVars.FindVar('', Identifier);
+    if V <> nil then
+    begin
+      Result := V.Typ = kwCONST;
+      if Result then
+        JvInterpreterVarCopy(Value, V.Value);
+      Exit;
+    end;
+  end;
+  Result := inherited GetConstantValue(Identifier, Value);
 end;
 
 function TJvInterpreterFunction.SetValue(const Identifier: string; const Value: Variant;
@@ -7986,7 +8198,7 @@ begin
     NextToken;
     Value := Expression1;
 
-    AddVarFunc(FCurUnitName, Identifier, '', varEmpty, Value,
+    AddVarFunc(FCurUnitName, Identifier, kwCONST, varEmpty, Value,
       TJvInterpreterSimpleDataType.Create(VarType(Value)));
     if TTyp <> ttSemicolon then
       ErrorExpected(''';''');
@@ -8257,10 +8469,8 @@ var
   TypName: string;
   Typ: Word;
   ArrayBegin, ArrayEnd: TJvInterpreterArrayValues;
-  TempBegin, TempEnd: Integer;
   ArrayType: Integer;
   Dimension: Integer;
-  Minus1, Minus2: Boolean;
   //
   JvInterpreterRecord: TJvInterpreterRecord;
   ArrayDT: IJvInterpreterDataType;
@@ -8294,49 +8504,15 @@ begin
       Dimension := 0;
       repeat
         NextToken;
-        Minus1 := False;
-        if (Trim(FTokenStr) = '-') then
-        begin
-          Minus1 := True;
-          NextToken;
-        end;
         if Dimension >= Length(ArrayBegin) then
           JvInterpreterError(ieArrayBadDimension, CurPos);
-        TempBegin := StrToInt(FTokenStr);
-        try
-          ArrayBegin[Dimension] := TempBegin;
-          if Minus1 then
-            ArrayBegin[Dimension] := ArrayBegin[Dimension] * (-1);
-        except
-          ErrorExpected(LoadStr2(irIntegerValue));
-        end;
-
-        NextToken;
+        ArrayBegin[Dimension] := IntegerConstant;
         if TTyp <> ttDoublePoint then
           ErrorExpected('''..''');
-
         NextToken;
-        Minus2 := False;
-        if (Trim(FTokenStr) = '-') then
-        begin
-          Minus2 := True;
-          NextToken;
-        end;
-        TempEnd := StrToInt(FTokenStr);
-        try
-          ArrayEnd[Dimension] := TempEnd;
-          if Minus2 then
-            ArrayEnd[Dimension] := ArrayEnd[Dimension] * (-1);
-        except
-          ErrorExpected(LoadStr2(irIntegerValue));
-        end;
-
-        if (Dimension < 0) or (Dimension > cJvInterpreterMaxArgs) then
-          JvInterpreterError(ieArrayBadDimension, CurPos);
+        ArrayEnd[Dimension] := IntegerConstant;
         if not (ArrayBegin[Dimension] <= ArrayEnd[Dimension]) then
           JvInterpreterError(ieArrayBadRange, CurPos);
-      {End Array Range}
-        NextToken;
         Inc(Dimension);
       until TTyp <> ttCol; { , }
 
@@ -9236,6 +9412,7 @@ end;
 procedure TJvInterpreterRecord.AddField(const UnitName, Identifier, Typ: string;
   VTyp: Word; const Value: Variant; DataType: IJvInterpreterDataType);
 begin
+  SetLength(Fields, FieldCount + 1);
   Fields[FieldCount].Identifier := Identifier;
   Fields[FieldCount].Typ := varEmpty;
   Fields[FieldCount].Offset := RecordSize;
