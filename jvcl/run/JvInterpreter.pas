@@ -6429,7 +6429,7 @@ var
             end;
             NextToken;
             if TTyp in [ttInteger, ttDouble, ttString,
-              ttFalse, ttTrue, ttIdentifier] then
+              ttFalse, ttTrue, ttIdentifier, ttLB, ttNot] then
               JvInterpreterError(ieMissingOperator, PosEnd {!!});
             if Prior(TTyp) < Prior(OpTyp) then
               Exit;
@@ -6440,7 +6440,7 @@ var
             repeat
               Result := Result + Token;
               NextToken;
-              if TTyp in [ttInteger, ttDouble, ttFalse, ttTrue, ttIdentifier] then
+              if TTyp in [ttInteger, ttDouble, ttFalse, ttTrue, ttIdentifier, ttLB, ttNot] then
                 JvInterpreterError(ieMissingOperator, PosEnd {!!});
             until TTyp <> ttString;
             if Prior(TTyp) < Prior(OpTyp) then
@@ -6607,6 +6607,9 @@ var
             if FTTyp <> ttRB then
               ErrorExpected(''')''');
             NextToken;
+            if TTyp in [ttInteger, ttDouble, ttString,
+              ttFalse, ttTrue, ttIdentifier, ttLB, ttNot] then
+              JvInterpreterError(ieMissingOperator, PosEnd);
           end;
         ttRB:
           if (TVarData(Result).VType = varEmpty) and (PrevTTyp <> ttIdentifier) then
