@@ -6408,8 +6408,10 @@ var
   var
     Tmp: Variant;
     PrevTTyp: Integer;
+    StackPtr: Integer;
   begin
     Result := Unassigned;
+    StackPtr := FExpStackPtr;
     if OpTyp <> ttUnknown then
       NextToken;
     PrevTTyp := TTyp;
@@ -6630,6 +6632,8 @@ var
         else
           Exit;
       end;
+      if FExpStackPtr > StackPtr then
+        FExpStackPtr := StackPtr;
       PushExp(Result);
     end;
   end;
